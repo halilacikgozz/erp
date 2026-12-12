@@ -10,8 +10,8 @@ GitHub'da `https://github.com/halilacikgozz/erp` özel deposu oluşturuldu.
 veritabanı/arşiv yedeklerini dışarıda tutar; gönderilecek dosya listesi kontrol
 edildi. `.dockerignore` içine `.git/` eklendi. Uygulama kodu değiştirilmedi,
 test veya Docker/HTTP kontrolü yapılmadı; kaynak PDF'ler yeniden okunmadı.
-Bu kayıt ilk commit öncesinde yazıldı; ilk push ve uzak dal eşleşmesi ayrıca
-doğrulanacak. Sonraki kullanım: diğer bilgisayarda özel depoyu klonla,
+İlk commit `131319f` oluşturuldu ve `main` GitHub'a başarıyla gönderildi;
+yerel dal `origin/main` izliyor. Sonraki kullanım: diğer bilgisayarda özel depoyu klonla,
 `docker compose up --build -d` çalıştır; güncellemelerde `git pull --ff-only`
 ve ardından aynı Compose komutunu kullan. Veritabanı ve media Git ile
 eşitlenmez. Diğer bilgisayardaki kurulum bu oturumda yapılmadı.
