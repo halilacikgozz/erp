@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: erp
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: local-demo
+    volumes:
+      - erp_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  web:
+    build: .
+    volumes:
+      - erp_media:/app/media
+    environment:
+      PGHOST: db
+      PGPASSWORD: local-demo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: sh -c "python manage.py migrate && python manage.py seed_demo && python manage.py runserver 0.0.0.0:8000"
+volumes:
+  erp_db:
+  erp_media:

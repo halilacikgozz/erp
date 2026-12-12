@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block content %}
+<p><a href="{% url 'workspace' company.pk %}">← Siparişlere dön</a></p>
+<form method="post" class="order-create">{% csrf_token %}
+{% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+<section><h2>Sipariş bilgileri</h2><div class="form-grid">
+{% for field in form %}{% if field.name == 'number' or field.name == 'customer' or field.name == 'product' or field.name == 'quantity' or field.name == 'due' %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}
+</div></section>
+<section><h2>Ürün teknik bilgileri</h2><p>Diğer üretim yazılımındaki sipariş parametreleri. Ürüne uygulanmayan bilgileri boş bırakabilirsiniz; hacim dm³/adet olarak kaydedilir.</p>
+<div class="form-grid">{% for field in form %}{% if field.name != 'number' and field.name != 'customer' and field.name != 'product' and field.name != 'quantity' and field.name != 'due' %}<div {% if field.name == 'details' %}class="full-width"{% endif %}>{{ field.label_tag }}{{ field }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+</section><button>Siparişi oluştur</button><p>Teknik resim ve diğer dosyaları, siparişi oluşturduktan sonra sipariş ekranından ekleyebilirsiniz.</p>
+</form>{% endblock %}

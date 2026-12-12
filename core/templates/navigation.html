@@ -1,0 +1,9 @@
+<header><strong>ERP <span>/ Operasyon</span></strong><nav>{% for firm in companies %}<a {% if firm == company %}aria-current="page"{% endif %} href="{% url 'workspace' firm.pk %}">{{ firm.name }}</a>{% endfor %}</nav></header>
+<nav class="modules" aria-label="Modüller">
+<a href="{% url 'workspace' company.pk %}">Satış ve pazarlama</a>
+<a href="{% url 'catalog' company.pk %}">Ürün ve reçete</a>
+<a href="{% url 'purchasing' company.pk %}">Satın alma</a>
+{% if company.manufacturing %}<a href="{% url 'planning' company.pk %}">Üretim planlama</a><a href="{% url 'moldshop' company.pk %}">Kalıphane</a>{% endif %}
+<a href="{% url 'stock' company.pk %}">Stok</a>
+{% if company.manufacturing %}<a href="{% url 'jobs' company.pk %}">İş emirleri</a>{% endif %}
+</nav>
