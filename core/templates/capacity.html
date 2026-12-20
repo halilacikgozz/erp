@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block content %}
+<p><a href="{% url 'jobs' company.pk %}">← İş emirleri</a></p>
+<section>
+<form class="tools">{{ filters.as_div }}<button>Filtrele</button><a href="{{ request.path }}">Temizle</a></form>
+<p>Yalnız zaman ayrılan iş emirleri yer alır. Türkiye saati kullanılır.</p>
+<p class="eyebrow">{{ page.paginator.count }} zaman kaydı</p>
+<div class="sheet" tabindex="0"><table><thead><tr>
+<th>Başlangıç</th><th>Bitiş</th><th>İş emri</th><th>Merkez</th>{% if modules.molds %}<th>Kalıplar</th>{% endif %}<th>Sorumlu</th><th>Durum</th>
+</tr></thead>
+<tbody>{% for slot in page %}
+<tr><td>{{ slot.starts|date:"d.m.Y H:i" }}</td><td>{{ slot.ends|date:"d.m.Y H:i" }}</td>
+<td><a href="{% url 'work_order' company.pk slot.job_id %}">{{ slot.job.number }}</a></td><td>{{ slot.job.center }}</td>
+{% if modules.molds %}<td>{% for item in slot.job.order.mold_requirements.all %}{% if item.mold.company_id == company.pk %}{{ item.mold.code }} {% endif %}{% empty %}—{% endfor %}</td>{% endif %}
+<td>{{ slot.job.responsible }}</td>
+<td>{% if slot.cancelled_at %}Zaman iptal edildi<small>{{ slot.reason }}</small>{% else %}{{ slot.job.status }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="7">Eşleşen zaman kaydı bulunamadı.</td></tr>{% endfor %}</tbody></table></div>
+{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">← Önceki</a>{% endif %}
+{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Sonraki →</a>{% endif %}
+</section>{% endblock %}

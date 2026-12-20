@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="tools"><a href="{% url 'jobs' company.pk %}">← İş emirleri</a>
+<a href="{% url 'shift_personal' company.pk %}">Sütunlarım</a>
+<a href="{% querystring export='csv' page=None %}">Vardiyaları CSV indir ↓</a></div>
+<section>
+<form class="tools">{{ filters.as_div }}<button>Filtrele</button><a href="{{ request.path }}">Temizle</a></form>
+<p>Seçilen üretim tarihlerindeki vardiyaların güncel kalite ve sevk durumunu gösterir.</p>
+<div class="metrics">
+<div><small>Üretilen adet</small><b>{{ quantity_total }}</b></div>
+<div><small>Onaylanan</small><b>{{ approved_total }}</b></div>
+<div><small>Sevk edilen</small><b>{{ shipped_total }}</b></div>
+<div><small>Çalışma (dk)</small><b>{{ minutes_total }}</b></div>
+</div></section>
+<section>
+<p class="eyebrow">{{ page.paginator.count }} bildirim · {% if personal %}Kişisel görünüm{% else %}Firma görünümü{% endif %}</p>
+<div class="sheet" tabindex="0"><table><thead><tr>
+{% for c in columns %}<th scope="col">{{ c.label }}</th>{% endfor %}</tr></thead>
+<tbody>{% for jid, sid, cells in rows %}<tr>
+{% for cell in cells %}<td>{% if forloop.first %}<a href="{% url 'work_order' company.pk jid %}#vardiya-{{ sid }}">{{ cell }} ↗</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}
+</tr>{% empty %}<tr><td colspan="{{ columns|length }}">Vardiya bildirimi bulunamadı.</td></tr>{% endfor %}</tbody></table></div>
+{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">← Önceki</a>{% endif %}
+{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Sonraki →</a>{% endif %}
+</section>
+{% if modules.stock %}
+<section>
+<h2>Malzeme tüketimi</h2>
+<div class="sheet"><table>
+<thead><tr><th>Kod</th><th>Malzeme</th><th>Birim</th><th>Reçete tüketimi</th><th>Ek fire</th><th>Toplam</th></tr></thead>
+<tbody>{% for m in materials %}<tr><td>{{ m.lot__material__code }}</td><td>{{ m.lot__material__name }}</td><td>{{ m.lot__material__unit }}</td>
+<td>{{ m.net }}</td><td>{{ m.loss }}</td><td>{{ m.total }}</td></tr>
+{% empty %}<tr><td colspan="6">Malzeme hareketi yok.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+{% endblock %}

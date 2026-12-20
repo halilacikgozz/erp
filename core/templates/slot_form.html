@@ -1,0 +1,17 @@
+<section>
+<div class="title"><h2>Planlanan çalışma</h2><a href="{% url 'capacity' company.pk %}">Kapasite takvimi</a></div>
+{% if slot %}<p>{{ slot.starts|date:"d.m.Y H:i" }} – {{ slot.ends|date:"d.m.Y H:i" }}</p>
+{% if manager and not job.order.started %}
+<details><summary>Zaman kaydını iptal et</summary>
+<form method="post" action="{% url 'book_slot' company.pk job.pk %}">{% csrf_token %}
+<input type="hidden" name="slot" value="{{ slot.pk }}">
+<label>İptal gerekçesi<input name="reason" maxlength="250" required></label>
+<button name="action" value="remove">Yalnızca zamanı boşalt</button></form></details>{% endif %}
+{% elif manager and not job.order.started %}
+<p>İş merkezi ve planda seçilmiş kalıplar bu süre boyunca başka işe ayrılamaz. Saatler Türkiye saatidir.</p>
+<form id="booking" method="post" action="{% url 'book_slot' company.pk job.pk %}">{% csrf_token %}
+<div class="form-grid">{{ slot_form.as_div }}</div>
+<button name="action" value="book">Zaman ayır</button>
+</form>
+{% else %}<p>Zaman ayrılmamış.</p>{% endif %}
+</section>

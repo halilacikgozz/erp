@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="tools">
+{% if modules.products %}<a class="primary" href="{% url 'create' company.pk %}">＋ Yeni sipariş</a>{% endif %}
+<a href="{% url 'order_personal' company.pk %}">Sütunlarım</a>
+{% if manager %}<a href="{% url 'order_columns' company.pk %}">Alanları yönet</a>{% endif %}
+<a href="{% querystring export='csv' page=None %}">CSV indir ↓</a>
+</div>
+<section>
+<form class="tools">{{ filters.as_div }}<button>Filtrele</button><a href="{{ request.path }}">Temizle</a></form>
+<small>Sipariş numarası, müşteri, ürün ve görünür metin alanlarında arayın.</small>
+</section>
+<section>
+<p class="eyebrow">{{ page.paginator.count }} sipariş · {% if personal %}Kişisel görünüm{% else %}Firma görünümü{% endif %}</p>
+<div class="sheet" tabindex="0"><table>
+<thead><tr>{% for c in columns %}{% with neg='-'|add:c.key %}
+<th scope="col"><a href="{% if sort == c.key %}{% querystring sort=neg page=None %}{% else %}{% querystring sort=c.key page=None %}{% endif %}">{{ c.label }} {% if sort == c.key %}↑{% elif sort == neg %}↓{% else %}↕{% endif %}</a></th>
+{% endwith %}{% endfor %}</tr></thead>
+<tbody>{% for pk, cells in rows %}<tr>{% for value in cells %}<td>{% if forloop.first %}<a href="{% url 'order' company.pk pk %}">{{ value }} ↗</a>{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>
+{% empty %}<tr><td colspan="{{ columns|length }}">Bu ölçütlere uygun sipariş bulunamadı.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if page.has_other_pages %}<div class="tools">{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">← Önceki</a>{% endif %}{{ page.number }} / {{ page.paginator.num_pages }}{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Sonraki →</a>{% endif %}</div>{% endif %}
+</section>{% endblock %}

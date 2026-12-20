@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="tools"><a href="{% url 'stock' company.pk %}">← Stok</a>
+<a href="{% url 'reservations' company.pk %}">Rezervasyon geçmişi</a>
+<a href="{% querystring export='csv' %}">CSV indir ↓</a></div>
+<section>
+<form class="tools"><label>Lot veya malzeme<input name="q" maxlength="100" value="{{ term }}"></label>
+<label><input type="checkbox" name="check" value="1" {% if request.GET.check %}checked{% endif %}> Yalnız inceleme gerekenler</label>
+<button>Filtrele</button><a href="{{ request.path }}">Temizle</a></form>
+<p>Toplam, o kaydın serbest ve ayrılan miktarlarının toplamıdır. Kontrol bekleyen ve reddedilen teslimler dahil edilmez.</p>
+<small>Aynı lot kodu farklı teslimlerde kullanılabilir. Fiziksel sayım ve belge kontrolü yapmadan iki listeyi toplamayın. Bu ekran stok değiştirmez.</small>
+</section>
+{% for label,key,page,rows in tables %}
+<section><h2>{{ label }} · {{ page.paginator.count }} kayıt</h2>
+<div class="sheet" tabindex="0"><table><thead><tr>{% for heading in headings %}<th scope="col">{{ heading }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>
+{% empty %}<tr><td colspan="10">Eşleşen kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+{% if page.has_previous %}<a href="{% if key == 'plan' %}{% querystring plan=page.previous_page_number %}{% else %}{% querystring old=page.previous_page_number %}{% endif %}">← Önceki</a>{% endif %}
+{% if page.has_next %}<a href="{% if key == 'plan' %}{% querystring plan=page.next_page_number %}{% else %}{% querystring old=page.next_page_number %}{% endif %}">Sonraki →</a>{% endif %}
+</section>{% endfor %}
+{% endblock %}

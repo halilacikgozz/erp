@@ -1,42 +1,46 @@
 from uuid import UUID, uuid4
+from django.http import Http404
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST, require_http_methods
 from .forms import OrderCreateForm, OrderTechnicalForm
-from .models import Company, Entry, Lot, Order, Product, MaterialLot
+from .models import Entry, Lot, Order
 from .workflow import transition
 
 
-def index(request):
-    return redirect("workspace", cid=Company.objects.earliest("pk").pk)
-
-
-def workspace(request, cid, oid=None, error="", technical_form=None):
-    company = get_object_or_404(Company, pk=cid)
+def workspace(request, cid, oid, error="", technical_form=None):
+    company = request.company
     orders = Order.objects.filter(company=company).select_related("company", "product__stock").order_by("-pk")
-    order = get_object_or_404(orders, pk=oid) if oid else orders.first()
-    return render(request, "workspace.html", {"company": company, "companies": Company.objects.all(),
-        "orders": orders, "order": order, "products": company.product_set.all(), "error": error, "token": uuid4(),
-        "technical_form": technical_form if technical_form is not None else OrderTechnicalForm(instance=order)})
+    order = get_object_or_404(orders, pk=oid)
+    if technical_form is None:
+        technical_form = OrderTechnicalForm(instance=order, company=company, modules=request.modules)
+    return render(request, "workspace.html", {"company": company,
+        "order": order, "summary": technical_form.schema.summary(order), "error": error, "token": uuid4(),
+        "technical_form": technical_form})
 
 
 @require_http_methods(["GET", "POST"])
 def create(request, cid):
-    company = get_object_or_404(Company, pk=cid)
-    form = OrderCreateForm(request.POST if request.method == "POST" else None, company=company)
+    company = request.company
+    form = OrderCreateForm(request.POST if request.method == "POST" else None, company=company,
+                           modules=request.modules)
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
                 order = form.save()
+            request.audit_target = order
+            request.audit_completed = True
             return redirect("order", cid=cid, oid=order.pk)
         except IntegrityError:
             form.add_error("number", "Bu sipariş numarası firmada zaten kullanılıyor.")
     return render(request, "order_create.html", {
-        "title": "Yeni sipariş", "company": company, "companies": Company.objects.all(), "form": form})
+        "title": "Yeni sipariş", "company": company, "form": form})
 
 
 @require_POST
 def change(request, cid, oid):
+    if request.company.manufacturing and "jobs" not in request.modules:
+        raise Http404
     try:
         with transaction.atomic():
             order = get_object_or_404(Order.objects.select_for_update(), pk=oid, company_id=cid)
@@ -55,21 +59,3 @@ def change(request, cid, oid):
     except (ValueError, KeyError, IntegrityError) as exc:
         return workspace(request, cid, oid, str(exc) if isinstance(exc, ValueError) else "İşlem kaydedilemedi.")
     return redirect("order", cid=cid, oid=oid)
-
-
-def stock(request, cid):
-    company = get_object_or_404(Company, pk=cid)
-    return render(request, "module.html", {
-        "title": "Stok", "company": company, "companies": Company.objects.all(),
-        "lots": company.lot_set.order_by("item", "code"),
-        "material_lots": MaterialLot.objects.filter(material__company=company).select_related("material"),
-    })
-
-
-def jobs(request, cid):
-    company = get_object_or_404(Company, pk=cid, manufacturing=True)
-    return render(request, "module.html", {
-        "title": "İş emirleri", "company": company, "companies": Company.objects.all(),
-        "production": True,
-        "orders": company.order_set.select_related("product").order_by("due", "pk"),
-    })

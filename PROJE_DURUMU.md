@@ -1,6 +1,703 @@
+## 20 Aralık — laboratuvar modülü ilk dilimi
+
+Kullanıcı, ayrı Laboratuvar modülünde numune kaydı, test sonucu, kabul/ret ve
+onaylanan numuneleri birleştirince tek lot numarası istedi. Oransal lot
+hesabından vazgeçildi. `LabSample`, `LabTestResult`, `LabSampleLot` modelleri
+ve `laboratory` modül rotası eklendi. Numune/sonuç girişi laboratuvar teknisyeni
+rolüne; karar ve lot birleştirme laboratuvar onaylayıcısı rolüne bağlı. Firma
+yöneticisi ve superuser bu işlemleri yapabilir. Her hareket audit günlüğüne
+yazılır.
+
+Onay için en az bir test ve başarısız olmayan tüm testler gerekir; ret gerekçesi
+zorunludur. Aynı malzeme/ürün ve birimdeki onaylı numuneler tek `LAB-...` lot
+kodu altında birleştirilebilir. Kaynak tedarikçi/lotlar farklı olsa bile her
+numune üzerinde izlenebilir ve lotun toplam miktarı numunelerin toplamıdır.
+Laboratuvar lotu stok bakiyesi yaratmaz. Numune/rol modelleri 0024, satın alma
+kaynak modeli ve eski taleplerin veri doldurması 0025 migration'ında.
+
+**Doğrulama.** `manage.py check`, migration drift kontrolü ve diff kontrolü
+temiz. Yeni laboratuvar testleri 7/7; tüm SQLite test paketi 106 geçti, 6
+PostgreSQL eşzamanlılık testi SQLite üzerinde atlandı. Testler rol/modül
+engelleri, test ve ret koşulları, toplam miktar, kaynak izi ve satın alma
+aktarımı ile mal kabulü kapsadı.
+
+**Canlı dağıtım ve doğrulama.** Kullanıcı onayından sonra Docker erişimi
+sağlandı. Migration öncesi yedek `/home/halil/erp-snapshots/laboratory25-20261220/`
+altına alındı: PostgreSQL custom dump 153 KB (`pg_restore -l` ile okunabilir)
+ve medya arşivi 85 KB (`tar -tzf` ile okunabilir). Compose imajı yeniden build
+edilip web servisi güncellendi; `erp_db` ve `erp_media` volume'leri korundu.
+0024 ve 0025 başarıyla uygulandı. Canlı PostgreSQL üzerinde tam test paketi
+106/106 geçti; test veritabanı temizlendi. PostgreSQL healthy, web Up ve
+`http://100.118.175.105:8000/giris/` HTTP 200. Dağıtım sonrası canlı sayımlar
+2 firma, 3 sipariş, 3 ürün, 2 satın alma talebi, 0 teslim ve 0 laboratuvar
+numunesi; 2 eski satın alma talebinin şirket/malzeme kaynak alanları dolu.
+Üretim verisine test kaydı eklenmedi. Yapılandırılmış port Tailscale arayüzüne
+bağlı; genel internet arayüzüne bind edilmedi.
+
+**Satın Alma aktarımı.** Kullanıcı iki yolu da istedi. `PurchaseRequest`
+sipariş gereksinimi zorunluluğundan genişletildi: mevcut sipariş talebine
+laboratuvar lotu kalite bağı olarak eklenebilir; veya miktar ve tarih ile
+bağımsız satın alma talebi açılabilir. Her iki yolda `lab_lot` bağı korunur ve
+her lot yalnız bir kez aktarılır. Bağımsız talepler mevcut satın alma listesi,
+tedarikçiye sipariş ve mal kabul/giriş kalite akışında işlenebilir; kabul edilen
+miktar serbest stok lotuna girer, sipariş gereksinimine bağlı rezervasyon
+oluşturmaz. Siparişe bağlı talebin kabulü ise ilgili ihtiyaca ayrılır.
+Migration 0025 mevcut taleplerin firma ve malzeme alanlarını mevcut
+`MaterialRequirement` kaydından geriye dönük doldurur; eski sipariş bağlantısı
+korunur.
+
+**Satın Alma doğrulaması.** Laboratuvar testleri 7/7; tam paket 106 geçti ve
+PostgreSQL'e özel 6 test SQLite üzerinde atlandı. Yeni testler her iki aktarım
+yolunu, mükerrer aktarım engelini ve bağımsız talebin satın alma, teslim ve
+giriş kalite kabulüyle serbest stok lotuna ulaşmasını doğruluyor.
+
+**Dağıtım durumu.** Migration ve servis doğrulaması tamamlandı. Tarayıcıda
+görsel kabul turu ayrıca yapılmadı; route ve şablon davranışları PostgreSQL
+test istemcisiyle doğrulandı. Bu modül için kalan işler zorunlu ölçüm planı ve
+tolerans revizyonları ile numune aşama türlerinin modellenmesidir; bunlar bu
+dilimin kapsamında değil.
+
+## 20 Aralık — ilk laboratuvar analizi (güncel durum üstte)
+
+Kullanıcı ayrı Laboratuvar modülünde numune girişi, test sonuçları, onay/ret,
+lot ve test sonucu izlenebilirliği ve onaylı numunenin Satın Alma'ya aktarımı
+istedi. Mevcut `Receipt` yalnız miktar kabul/ret ve gerekçe tutuyor; test
+karakteristiği/ölçüm modeli yok. `PurchaseRequest` zorunlu olarak siparişe ait
+`MaterialRequirement`'a bağlı. Numune onayının mevcut satın alma talebine kanıt
+mı olacağı, yoksa siparişten bağımsız yeni talep mi yaratacağı net değil.
+“Oransal lot numarası” ifadesinin anlamı ve numune kaynağı da açıklama bekliyor.
+
+Bu not, üstteki uygulama kararından önceki analiz adımını kaydeder. Güncel
+modeller, satın alma seçenekleri, testler ve dağıtım durumu üstteki
+“laboratuvar modülü ilk dilimi” bölümündedir.
+
+## 20 Aralık — kullanıcı bazlı modül yetkileri ve işlem günlüğü
+
+Kullanıcı her firma kullanıcısına ayrı modül izni ve işlemsel rol verilmesini,
+her iş hareketinde kullanıcı ve hedef kaydın izlenmesini istedi. Firma düzeyi
+modül açma/kapama üzerine `Membership.enabled_modules` eklendi. Kullanıcı
+modülleri firma modüllerinin kesişimi olarak çözülüyor; kullanıcı grant'i
+firma modülü kapalıyken erişim açamıyor. Legacy üyeliklerde alan `NULL` kalır
+ve önceki erişim davranışını (firma modüllerinin tümü) korur. Firma yöneticisi
+Kullanıcı yetkileri ekranından mevcut hesapları firmaya ekleyip izinleri
+değiştirebilir. Roller: firma yöneticisi, giriş kalite, ürün kalite, üretim,
+sevkiyat, satın alma onayı, stok/lot yönetimi ve mal kabul teslimi. Firma
+yöneticisi bu rolleri devralır; son firma yöneticisi kendini kaldıramaz.
+Satın alma talebini tedarikçiye siparişe dönüştürme, stok/lot yazma ve mal
+kabul teslimi ilgili role bağlı; satın alma onaylayıcısı ayrı atanabilir.
+
+`AuditEvent` append-only uygulama günlüğü authenticated write isteklerini ve
+ek dosya indirmelerini firma, kullanıcı adı, işlem etiketi, hedef kayıt,
+zaman, HTTP sonucu ve işlem sonucu ile saklar. Bazı işlemlerde miktar, ret
+gerekçesi, tedarikçi veya modül/rol öncesi-sonrası da saklanır. Formun ham
+alanları ve şifreler kaydedilmez. Firma yöneticisi İşlem kayıtları ekranından
+kullanıcıya göre filtreler; Django yönetiminde kayıtlar salt okunur. Form
+doğrulaması veya yetki reddi durumları da loglanır; form ekranında kalan
+sonuçsuz istekler tamamlanmış işlem diye işaretlenmez. Uygulama ekranlarından
+silme/düzenleme sunulmaz.
+
+Migration 0020–0023 şema eklemeleridir; mevcut firma, üyelik, iş kaydı ve
+dosyalar korunmuştur. Dağıtım öncesi yedek `/home/halil/erp-snapshots/accessaudit20/`
+altında. Canlıda 2 firma, 0 üyelik, 3 sipariş, 3 ürün, 1 reçete vardı; yayın
+sonrası sayılar aynı, audit tablosu ilk dağıtımda boş (testler ayrı test DB'si
+kullandı). Bu nedenle mevcut canlı kullanıcılara bağlı yeni yetki satırı yok;
+superuser erişimi devam eder ve normal kullanıcılar yönetim ekranından mevcut
+hesap olarak firmaya eklenebilir.
+
+**Doğrulama.** `manage.py check`, migration drift kontrolü ve `git diff --check`
+temiz. SQLite'ta 99 test geçti, 6 PostgreSQL eşzamanlılık testi atlandı.
+Canlı Compose PostgreSQL üzerinde 99/99 test geçti. Kullanıcı yetkileri ve
+işlem günlüğü ekranları Firefox ile açıldı; dar ekranda yatay taşma olmadı.
+Günlükte sipariş oluşturan, reçete oluşturan ve satın alma onayı veren kullanıcı
+ile hedef kayıt eşlemesi ayrı testlerle doğrulandı. Servis HTTP 200, DB healthy.
+Tek seferlik dağıtım cron girdisi kaldırıldı.
+
+**Sınır.** Şirket hesabını açma/şifre üretme kullanıcı yetkileri ekranında yok;
+yalnız mevcut yerel kullanıcı hesabı firmaya eklenir. Audit kapsamı iş yazma
+istekleri ve sipariş eki indirmeleridir; sıradan liste görüntülemeleri audit
+event değildir. `AuditEvent` uygulama arayüzünde değiştirilemez; işletim
+sistemi/DB yöneticisinin doğrudan DB müdahalesine karşı kriptografik
+değişmezlik veya harici log arşivi bu dilimde yok.
+
+## 20 Aralık — siparişten sevkiyata senaryonun yeniden incelemesi
+
+Kullanıcı, akışın baştan sona yeniden incelenmesini ve düzeltme fırsatlarının
+çıkarılmasını istedi. Ürün, reçete, sipariş, planlama, lot/rezervasyon, satın
+alma, mal kabul/kalite, iş emri, vardiya tüketimi, ürün onayı ve sevkiyat
+kodları ile bunların testleri yeniden karşılaştırıldı. Bu oturumda iş kuralı
+ve canlı veri değiştirilmedi; aşağıdaki sıralama öneridir, onaylanmış şirket
+kararı değildir.
+
+**P0 — ret sonrası yeniden üretim malzeme tüketimi.** `corrections.correct`
+kalite reddinde onaylı ve net üretilen adedi azaltıyor, fakat önceki
+`MaterialUse` kayıtlarını ve `MaterialAllocation.consumed` toplamını geri
+almıyor. `production.consume` ise yeni tüketimi net üretilen miktara göre
+kümülatif hedefliyor. 8 ürünün reçete sarfı 64 birimken 8 ürün üretilip 2'si
+reddedildikten sonra yeniden 2 üretimde hesaplanan hedef yine 64'tür; 64 zaten
+tüketilmiş olduğu için yeniden üretim sıfır ek sarfla kaydedilebilir. Yeniden
+üretim 2'den küçük bir parti olursa negatif bakiye kontrolü kaydı engelleyebilir.
+Mevcut `test_reject_rework_and_reapprove_ship` yeni vardiya/onayı/sevki
+doğruluyor, fakat sarf hareketlerini kontrol etmiyor. Önce brüt üretim,
+hurda/ret, yeniden işleme ve net kabul sayaçları ile sarf kayıtlarının hangi
+denemeye ait olduğunu modellemek; normal ret, hurda, yeniden işleme ve ek
+sarfı ayrı test etmek gerekir.
+
+**P1 — ürün/reçete yönetiminde düzenleme kilidi.** Ekranlar ayrı olsa da Ürün
+sayfası esasen oluştur/listele; ürün düzenleme ve pasife alma işlemi yok.
+Reçetede taslak oluşturma ve bileşen ekleme var, ancak taslak bileşenini
+düzenleme/silme ve revizyonu çoğaltma akışı yok. Ürün–reçete bağlantısı
+eklenebiliyor ama düzenleme/kaldırma yok. Veritabanındaki tek varsayılan
+bağ kısıtı üründe tarih aralığından bağımsız tek bir varsayılana izin veriyor;
+ekran önceki bağı kaldırmadığı için varsayılan reçeteyi değiştirme normal
+kullanıcı akışında mümkün değil. Ürün alanları ve reçete alanları ayrılmış
+olsa da bu CRUD/lifecycle tamamlanmadan günlük kullanıma hazır sayılmaz.
+
+**P1 — lot, depo ve stok defteri.** Yeni `MaterialLot` ile eski demo `Lot`
+ayrı bakiye tutuyor. Uzlaştırma ekranı ayrımı gösteriyor; ortak hareket defteri,
+depo/konum, sayım ve gerekçeli düzeltme, iade ve karantina hareketi yok.
+Malzeme-lot kodunun firma içinde tekilliği zorunlu değil; tekrarlar raporda
+uyarı olarak çıkıyor. Mal kabul her teslim satırı için lot kaydı açtığından
+aynı fiziksel tedarikçi lotunun iki teslimde tekrar kullanılması ayrı stok
+kayıtları oluşturabilir. Kod/tekillik kuralı ve kısmi teslim lot davranışı
+netleştirilip hareket defteri geçişi yapılmalı; eski stoklar otomatik
+birleştirilmemeli.
+
+**P1 — işlem yetkileri.** Firma üyeliği modüllere erişim sağlıyor; stokta
+malzeme/lot açma, sipariş planında rezervasyon veya satın alma talebi ve mal
+kabul teslim kaydı için ayrı depo, planlama, satın alma ve kabul rolleri yok.
+Giriş kalite, son kalite, üretim bildirimi ve sevk için ayrı yetkiler var.
+Canlı işletmede tüm üyelere stok/tedarik hareketi yazma hakkı vermemek için
+modül erişiminden bağımsız işlem rolleri ve denetim kaydı tasarlanmalı.
+
+**P1 — sipariş ve revizyon izi.** Sipariş tek ürünlü; müşteri kartı/adres,
+teklif, fiyat/para birimi, çok satır, onay, değişiklik revizyonu, iptal ve
+kısmi kapama yok. Teknik ürün ölçüleri Product üzerindeki sürümlü spesifikasyon
+yerine Order alanlarında; sipariş ile ürün revizyonu arasında kayıtlı bağ yok.
+Planlamaya aktarımda malzeme ihtiyacı kopyalanıyor, ancak sipariş/iş emri
+ürün-reçete-revizyon bağı için tam, görüntülenebilir teknik snapshot ve
+değişiklik etki akışı bulunmuyor. İlk olarak ProductRevision ve OrderLine
+tasarımı yapılmalı; mevcut siparişlerin geriye dönük anlamı korunmalı.
+
+**P2 — plan, satın alma ve operasyon kapıları.** İhtiyaç reçete hesabıyla
+çıkarılıyor; otomatik MRP, çok seviyeli reçete, birim dönüşümü ve alternatif
+malzeme yok. Rota/operasyonlar serbest metin; tamamlanmamış operasyonların iş
+emri ön koşulu olup olmadığı kodda belirlenmiyor. Bu kural firma/ürün bazında
+yapılandırılmalı. Satın alma talebi sipariş ihtiyacına bire bir bağlı, tedarikçi
+kartı/teklif karşılaştırması, fiyat, para birimi ve finans onayı yok. Kabul
+miktarı mevcut ihtiyacı aşamıyor; fazla teslimin serbest stoğa girip girmeyeceği
+iş kuralı olarak çözülmeli.
+
+**P2 — kalite ve sevkiyat.** Giriş kalite miktarı kabul/ret ve gerekçe tutuyor;
+karakteristik/tolerans, ölçüm planı, kusur kodu, karantina ve DÖF yok. Son
+kontrolde vardiya adedi onaylanıyor; sevk belgesi referansı serbest metin.
+Sevkiyat başlığı/satırları, palet/etiket ve ürün lot/seri eşlemesi, taşıyıcı,
+teslim kanıtı, sevk sonrası iade ve kalite disposition'ı yok. Sevk iptali
+mevcut sayaç/hareket düzeltmesi; fiziksel geri kabul/stok girişiyle aynı şey
+değil ve arayüzde ayrıştırılmalı.
+
+**Önerilen sıra.** (1) Ret/yeniden işleme ve gerçek sarf modelini tasarla, test
+et ve mevcut hareketleri bozmadan uygula. Şirketin hurda mı yeniden işleme mi,
+ek sarf ve yeniden onay kurallarını belirle. (2) Tek stok kaynağına geçiş için
+hareket defteri, depo/konum, lot benzersizliği ve sayım/düzeltme tasarımı yap;
+iki stok yapısını uzlaştırmadan birleştirme. (3) Ürün düzenleme/lifecycle,
+ProductRevision, reçete kopyala-yeni-revizyon ve ürün-reçete bağı yönetimini
+tamamla. (4) Çok satırlı sipariş, onay/revizyon/iptal ve sipariş snapshot'ı.
+(5) Kalite planı ve sevk/iadeyi belgeli hale getir. (6) Tedarikçi/teklif,
+finans onayı, rota ve kapasite. Önce üretim/stok doğruluğu, sonra geniş ERP
+kapsamı.
+
+**Bu incelemede yapılmayanlar.** Kod, test veya canlı sistem değiştirilmedi;
+test paketi yeniden çalıştırılmadı. P0 bulgusu kaynak kod ve mevcut test
+kapsamından tespit edildi, burada canlı iş kaydıyla deney yapılmadı. Özdekan'a
+özel iş kuralları genelleştirilmeden sabitlenmemeli.
+
+## 19 Aralık — ürün ve reçete modüllerinin ayrılması
+
+Kullanıcı ürün ile reçetenin ayrı kavramlar olmasının yanında ayrı modüllerde
+yönetilmesini istedi. Uygulama artık firma ayarlarında `Ürünler` ve `Reçeteler`
+seçeneklerini ayrı sunuyor. Ürün kartları `/urunler/`, bağımsız reçete kartları,
+bileşenleri ve ürün-reçete bağlantıları `/receteler/` ekranında. Ürün modülü
+kapalıyken yeni sipariş/ürün girişi engelleniyor; reçete modülü kapalıyken
+reçete yönetimi ve siparişi reçeteyle planlamaya gönderme engelleniyor.
+Modüller birbirinden bağımsız açılıp kapatılabiliyor; ürün-reçete bağı yalnızca
+iki alanın beraber kullanıldığı zaman gösteriliyor. Malzeme kartı ve lot girişi
+stok modülünde kalıyor. Eski firma ayarlarında kayıtlı `catalog` anahtarı için
+0019 veri migration'ı onu `products` ve `recipes` olarak dönüştürüyor; çalışma
+zamanı uyumluluk katmanı da geçişte iki alanı etkin sayıyor. İş kayıtlarına ve
+dosyalara dokunulmuyor.
+
+`manage.py check` ve migration drift kontrolü geçti. SQLite testlerinde 97 test
+geçti; PostgreSQL'e özgü 6 eşzamanlılık testi SQLite'ta atlandı. Canlı dağıtım
+öncesi PostgreSQL custom dump ve media arşivi alınıp doğrulandı:
+`~/erp-snapshots/modsplit19/`. Compose build ve 0019 migration başarılı; DB
+healthy, web servisi Up, giriş HTTP 200. Canlı PostgreSQL üzerinde 97/97 test
+geçti (eşzamanlılık testleri dahil). Migration öncesi/sonrası sayımlar 2 firma,
+3 ürün, 1 reçete ve 3 sipariş olarak korundu. İki firmanın `catalog` ayarı hem
+`products` hem `recipes` oldu; diğer modül seçimleri aynı kaldı. Firefox ile
+ürün, reçete ve firma modülleri sayfaları 1440 ve 390 px boyutlarında açıldı;
+başlıklar ve ana içerik bulundu, yatay taşma oluşmadı. Test verisi canlıya
+eklenmedi, yalnızca okuma yaptık. Tek seferlik dağıtım cron girdisi kaldırıldı.
+
+**Sonraki tam adım.** Ürün teknik revizyonu (`ProductRevision`) ve çok kalemli
+sipariş (`OrderLine`) tasarımını mevcut tek ürünlü siparişlerle uyumlu kur;
+ürün kartından değişen teknik değerlerin sipariş anlık görüntüsünü koru. Sonra
+reçete revizyonunu çoğaltıp yeni taslak açma akışını geliştir. Daha sonraki
+adımlar `URUN_RECETE_MIMARISI.md` ve yol haritasında sıralı.
+
+## 18 Aralık — ürün ve reçetenin ayrıştırılması kararı
+
+Kullanıcı, ürünün ayrı; reçetenin de kendi başına bir varlık olması ve
+aralarındaki ilişkilerin daha detaylı kurulması gerektiğini belirtti. Bu,
+önceki “ürüne varsayılan reçete / siparişe özel satır” düzenini daha bağımsız
+ürün ve reçete kartlarına genişleten güncel tasarım yönüdür.
+
+`URUN_RECETE_MIMARISI.md` içinde hedef ve geçiş ölçütleri tanımlandı. İlk kod
+dilimi de uygulandı: Product artık SKU, grup, satış birimi, açıklama ve aktif
+durumu taşır. Bağımsız Recipe kartı kod/tür/revizyon/durum/baz çıktı alanlarına;
+RecipeComponent malzeme, miktar ve fire yüzdesine; ProductRecipe ürün ile
+bağımsız reçete arasındaki varsayılan/alternatif ve geçerlilik bağına sahiptir.
+Sipariş oluştururken ilişkilendirilmiş yürürlükteki reçete seçilir; ürün
+varsayılanı varsa önerilir. Siparişe özel reçete kaydı, sipariş kodlu yeni bir
+Recipe revizyonu yaratır. Planlama seçili bağımsız reçetenin bileşenlerini
+ihtiyaçlara dönüştürür. Yürürlükteki reçetenin bileşenleri form üzerinden
+düzenlenemez; yeni revizyon açılır.
+
+Migration 0017 eski ürün reçetelerini bağımsız reçetelere, sipariş özel
+satırlarını sipariş reçete sürümüne kopyalayıp Order.selected_recipe bağını
+kurdu. Aynı malzemenin eski tekrar satırları toplam miktarları korunarak tek
+bileşende birleştirilir. Eski `RecipeLine` ve `OrderRecipeLine` tabloları
+silinmedi; uyumluluk ve geri dönüş karşılaştırması için duruyor. Migration
+0018 Product SKU/grup/birim/açıklama/aktif alanlarını ekledi. Yeni sipariş
+özel reçeteleri için `OrderRecipeLine` hâlâ geçiş aynası olarak tutuluyor;
+sonraki temizlikte kaldırılabilir.
+
+**Doğrulama ve canlı.** Ön yedek `~/erp-snapshots/productrecipe18` altında;
+PostgreSQL ve media arşivi doğrulandı. Firma dışı eski reçete satırı sayıları
+0. Yedeğin geçici PostgreSQL kopyasına 0017–0018 uygulandı; 2 firma, 3 ürün,
+3 sipariş, 2 eski ürün reçete satırı, 1 bağımsız reçete, 1 bağımsız bileşen,
+1 ürün bağı ve 2 seçili sipariş görüldü. Geçici DB temizlendi. SQLite testleri
+96/96 geçti (SQLite'a özgü 6 eşzamanlılık testi atlandı); PostgreSQL kopyasında
+96/96 geçti. `manage.py check`, migration drift kontrolü ve diff kontrolü temiz.
+Canlı Compose üzerinde 0017–0018 uygulandı; PostgreSQL healthy, web Up,
+HTTP 200. Canlıda 2 firma, 3 ürün, 3 sipariş ve aynı yeni reçete/bağ sayıları
+korundu. Beş ekran 1440 ve 390 px tarayıcı boyutlarında geçti. Test siparişleri
+canlıya eklenmedi. Eski reçete satırları toplamı ve yeni bileşen toplamı
+1.220,000 olarak eşleşti. Dağıtım ve doğrulama cron işleri kaldırıldı.
+
+**Kalan ürün ayrıntısı.** Ürün ana kartı alanları ayrıldı; fakat ürün teknik
+spesifikasyonunun ayrı sürüm kaydı henüz yok. Ebat/tip/hacim gibi mevcut
+alanlar Order üzerinde kalıyor; sonraki dilimde ProductRevision ve sipariş
+teknik snapshot bağı kurulmalı. Siparişler hâlâ tek ürünlü; OrderLine henüz
+yok. Üretim rotası, reçete sürümünü değiştirmeden yönetilecek ayrı model
+olarak tasarımda, kodda değil. Aktif reçetede düzenleme yerine yeni sürüm
+oluşturma akışının yönetim ekranı da geliştirilmeli.
+
+**Tam devam adımı.** ProductRevision ve OrderLine tasarımını ürün teknik
+alanları, siparişe özel teknik sapma ve mevcut tek ürünlü siparişlerle
+uyumlu kur; yeni reçete modellerinde düzenleme yerine kopyala-yeni-revizyon
+işlemi ekle. Bundan sonra eski reçete tablolarının kaldırılması için ayrı,
+karşılaştırmalı migration planı hazırla. Kabul ölçütleri
+`URUN_RECETE_MIMARISI.md` dosyasındadır.
+
+## 18 Aralık — siparişten sevkiyata mevcut senaryo analizi
+
+Kullanıcı sipariş başlangıcından sonrasındaki tüm akışın olması ve eksik
+olması gerekenler bakımından incelenmesini istedi. Bu inceleme mevcut kod,
+şablonlar, testler, FIRMA_KILAVUZU.md, YOL_HARITASI.md ve bu durum dosyasındaki
+önceki süreç notları üzerinden yapıldı. `/home/halil` altında Özdekan'ın
+orijinal süreç PDF'leri bulunmadı; bulunan PDF'ler yerel yapay zekâ test
+dosyalarıdır ve ERP kaynağı olarak kullanılmadı. Canlı veriye yazılmadı,
+kod/test/deployment çalışması yapılmadı.
+
+**Kodda bulunan akış.** Satışta tek ürünlü sipariş, müşteri metni, adet,
+termin, firma bazlı özel alanlar, teknik detay/dosya ve ürün varsayılanı ya da
+sipariş özel reçetesi var. Planlamaya geçiş reçeteyi ihtiyaç satırlarına
+kopyalıyor. İhtiyaçlar lotlardan kısmi/tam ayrılabiliyor veya siparişe bağlı
+satın alma talebine dönüştürülebiliyor; mal kabul ve giriş kalite kabul/ret
+ile ayrılan stoğu oluşturuyor. Kalıp ve serbest metin operasyonları plan
+ekranında tutuluyor. Hazırlık kontrolünden sonra sipariş başına bir numaralı
+iş emri açılıyor. Vardiya üretimi reçete tüketimini hesaplıyor; ek fire
+serbest lot ve gerekçeyle kaydediliyor. Ürün adedi vardiya satırlarında
+kısmi onaylanıp sevk edilebiliyor. Ürün reddi ve sevk düzeltmesi için
+gerekçeli kayıtlar var.
+
+**Önemli bulgu — yeniden üretim tüketim bakiyesi.** `production.consume`,
+normal reçete tüketimini siparişin o anki net üretilen adedine orantılıyor.
+Ret işlemi `Order.produced` değerini düşürüyor fakat önceki `MaterialUse` ve
+allocation tüketimini geri almıyor. Örnek: 8 ürün için 64 sac tüketildikten
+sonra 2 ürün reddediliyor; yeniden 2 ürün üretilirken kümülatif hedef tekrar
+64 sac olur ve daha önceki 64 tüketim nedeniyle yenileme üretimine ilave sac
+hareketi yazılmaz. Mevcut testler yeniden üretim adedini/onayını doğruluyor,
+bu malzeme bakiyesini doğrulamıyor. Bu, üretim ve stok maliyeti doğruluğunu
+etkileyen bir iş kuralı açığıdır; gerçek stokla kullanımdan önce düzeltilmeli.
+
+**Senaryodaki eksikler ve sınırlar.**
+
+- Sipariş: tek ürün ve tek adet alanı; müşteri kartı/teslimat adresi, teklif,
+  sipariş satırları, fiyat/para birimi, onay, revizyon, iptal ve kısmi sipariş
+  kapama yok. Planlamaya gönderimden sonra teknik alanlar kilitleniyor; kontrollü
+  revizyon/etki analizi bulunmuyor.
+- Planlama: reçete × sipariş miktarı temel ihtiyaç çıkarımı var; otomatik MRP,
+  çok seviyeli reçete/rota, fire toleransı ve birim dönüşümü yok. Kalıp
+  gerekliliği sistemce belirlenmiyor. Operasyonlar açık kalsa da iş emri
+  açılabiliyor; bunun isteğe bağlı planlama mı zorunlu ön koşul mu olduğu
+  firma bazında yapılandırılmıyor.
+- Stok/satın alma: eski demo stoğu ile yeni lot stoğu ayrı. Hareket defteri,
+  depo/konum, sayım ve düzeltme, bloke/karantina, iade ve genel serbest stok
+  kabulü yok. Talep sipariş ihtiyacına bire bir bağlı; tedarikçi kartı, teklif
+  kıyaslama, çok satırlı satın alma siparişi, fiyat ve finans onayı yok.
+  Eski tek malzemeli demo işlemleri, ürüne eski Lot bağlı sipariş detayında
+  ayrıca görünmeye devam ediyor; yeni planlama ile aynı sipariş için iki
+  alternatif işlem yolu oluşabilir.
+- İş emri/üretim: her sipariş için tek açık iş emri ve tam sipariş hedefi var;
+  sipariş satırı/operasyon bazında bölme yok. Makine, personel ve vardiya
+  serbest metin; zaman planı tek isteğe bağlı aralık. Normal tüketim gerçekleşen
+  ölçüm değil reçete oranından türetiliyor. Duruş, hata kodu, iyi/hatalı adet,
+  yeniden işleme rotası ve gerçek sarf farkı kaydı yetersiz.
+- Kalite: vardiya miktarını onaylama ve gerekçeli ret var. Girdi/ara/son
+  kontrol planı, ölçüm karakteristiği ve tolerans, laboratuvar test sonucu,
+  kusur kodu, karantina, DÖF ve ret dispozisyonu yok. Sevk edilmiş ürünün
+  kalite reddi/iadesi akışı tanımlı değil.
+- Sevkiyat: onaylı vardiya miktarı kısmi sevk edilebiliyor; belge referansı
+  serbest metin. Sevkiyat başlığı/satırları, palet/etiket, ürün/lot/seri
+  izlenebilirliği, koli/adet/ağırlık/ölçü, taşıyıcı, teslim kanıtı ve satış
+  faturası/iade bağlantısı yok.
+- Yönetim: vardiya ve bazı stok/satın alma listeleri raporlanıyor. Sipariş
+  kârlılığı, maliyet/işçilik/enerji, termin performansı, WIP yaşlandırma,
+  kalite maliyeti ve muhasebe/ERP entegrasyonları yok.
+
+**Önerilen sıra — henüz uygulanmış karar değildir.** (1) Önce ret/yeniden
+üretim için brüt üretim, net kabul, ret/fire ve ek malzeme tüketimini ayrı
+uzlaştıran model ve test; (2) stok hareket defteri ve iki stok yapısı için
+geçiş/uzlaştırma; (3) sipariş satırı, kontrollü revizyon/iptal ve sevkiyat
+belgesi; (4) kalite planı, kusur ve yeniden işleme dispozisyonu; (5) tedarikçi,
+teklif, finans onaylı satın alma; (6) rota/operasyon bazlı kapasite ve raporlar.
+Gerçek kurallara karar verirken özellikle ret ürünün hurda mı yeniden işleme
+mi olacağı, sarfın hangi kayıttan düşeceği, fazla kabulün serbest stoğa girip
+girmeyeceği, operasyonların iş emri ön koşulu olup olmadığı ve sevk sonrası
+ürün düzeltmesinin nasıl yapılacağı işletmeyle belirlenmeli.
+
+**Belge düzeltmesi.** FIRMA_KILAVUZU.md içindeki üretim bölümünde ret ve
+düzeltme henüz yok diyen eski cümle güncellendi. Kodda ret/yeniden üretim
+sayacı var; yukarıdaki malzeme tüketim açığı nedeniyle uçtan uca güvenli
+yeniden işleme henüz tamamlanmış kabul edilmiyor. Test paketi bu analiz
+oturumunda çalıştırılmadı.
+
+## 18 Aralık — ERP arayüz temasının düzenlenmesi
+
+Kullanıcı genel görünümün daha profesyonel ve ERP programına benzer olmasını
+istedi. Üst çubuk, sol modül menüsü, firma çalışma alanı, sayfa başlığı ve
+içerik kabuğu ortak bir düzene alındı. Sipariş ve bağımsız çalışma alanı
+şablonları bu düzene geçirildi; lacivert/mavi kurumsal renkler, tablolar,
+formlar ve dar ekran yerleşimi için `core/static/erp.css` güncellendi.
+
+**Doğrulama ve yayın.** `manage.py check` ve `collectstatic --noinput` geçti;
+`git diff --check` boş çıktı. Tarayıcı kabul betiği beş ERP sayfasını 1440 px
+ve 390 px genişliklerde açtı; yatay taşma olmadı ve tüm kontroller geçti.
+CSS'nin canlı sürümde güncel olduğu HTTP üzerinden doğrulandı. Docker dağıtımı
+sonunda PostgreSQL healthy, web Up, HTTP yanıtı erişilebilir ve sipariş sayısı
+3 olarak kaldı. Tema değişikliği için tüm Django test paketi çalıştırılmadı.
+Yalnızca görüntüleme düzeni değişti; iş akışı/veri değişikliği yok.
+
+## 18 Aralık — ürün varsayılanı ve siparişe özel reçete
+
+Kullanıcı reçetenin ürün varsayılanı olabileceğini, sipariş veya ürüne özel
+de tanımlanabilmesini istedi. Önceki proje notu ve mevcut reçete/planlama
+kodu okundu. Ürün reçetesi varsayılan kalır. OrderRecipeLine ile sipariş
+özel satırları eklendi. Firma yöneticisi sipariş satış aşamasındayken farklı
+malzeme ve ürün başına miktar girer. Ürün varsayılanına dönüş mümkündür.
+Planlamaya gönderimde sipariş özel satırları varsa onlar, yoksa ürün satırları
+kopyalanır. Sonraki reçete değişikliği plan ihtiyaçlarını değiştirmez.
+Planlamaya gönderilmiş sipariş reçetesi düzenlenemez.
+
+**Doğrulama ve yayın.** Ön yedek ~/erp-snapshots/orderrecipe18. SQLite
+üzerinde 91 test geçti; PostgreSQL kilit testlerinden 6 tanesi SQLite'da
+atlandı. Docker PostgreSQL'de 91/91 test geçti. Tarayıcı kabul akışı geçti.
+Migration 0016 uygulandı. Canlı sipariş ekranında varsayılan reçete, özel
+reçete kontrolü ve yeni sipariş formu açıldı. HTTP 200. Üç mevcut sipariş
+korundu. Canlı siparişe özel reçete kaydı yazılmadı. Geçici dağıtım cron
+görevi kaldırıldı.
+
 # ERP proje hafızası ve devam notu
 
-Son güncelleme: 12 Aralık 2026 (Europe/Istanbul).
+Son güncelleme: 18 Aralık 2026 (Europe/Istanbul).
+
+## 18 Aralık — ret düzeltmesi, yeniden üretim sayacı ve son yayın
+
+Ürün reddi ve sevkiyat düzeltmesi üzerinde çalışılırken önceki denemelerde
+iki hata bulundu. Reddetme fonksiyonunda aynı miktar iki defa artırılıyordu.
+İş emri onay bekleyen miktarı da kalan üretim miktarı üzerinden hesaplayıp
+eşzamanlı onayda bir bildirimi erken reddedebiliyordu. Düzeltildi. Reddedilen
+miktar vardiyada bir kez tutulur, onaylı ve net üretilmiş sayaç azaltılır.
+İş emri hedefi net üretilen miktardan hesaplanır. Kalite bekleyen miktar
+net üretim eksi onaydan hesaplanır.
+
+**Doğrulama.** Yerel SQLite 65 test geçti, altı PostgreSQL kilit testi atlandı.
+Docker PostgreSQL üzerinde 71/71 test geçti. Eşzamanlı onay testi sabit bir
+kazanan miktar varsaymıyor, üretilen toplamın aşılmadığını ve tek hareket
+kaldığını doğruluyor. Firefox kabul senaryosu 20 stok + 40 kabul + 4 yenileme,
+planlama, vardiya, tüketim, kalite ve sevk adımlarını geçti. Red formu tam
+sipariş tamamlandıktan sonra görünmediği için önceki tarayıcı testi düzeltildi;
+bu tarayıcı akışına red adımı dahil edilmedi. Red/yeniden üretim akışının
+ayrı Django testleri geçiyor. Canlı ön yedek ~/erp-snapshots/reject18.
+0014–0015 uygulandı, PostgreSQL healthy, web Up, HTTP 200. Canlı sipariş sayısı
+3, açık numaralı iş emri 0. Test kayıtları ayrı DB'de kaldı. Cron dağıtım
+görevleri kaldırıldı.
+
+**Sınır ve devam.** Otomatik browser akışı red formunu tamamlanmadan önce
+kullanmadı; red ve yeniden üretim Django testleriyle doğrulandı. Tamamlanmış
+emirde red formu sunulmuyor. Gerçek üretim malzemesi reddedilen ürünün yeniden
+işlenmesine yetmeyebilir. Rework öncesinde yeni malzeme tahsisi ve onaylı
+düzeltme yöntemi tasarlanmalı. Canlı siparişte denenmedi.
+
+## 18 Aralık — vardiya, lot tüketimi, kalite, sevkiyat ve kapasite
+
+**Kapsam.** Kullanıcı planlanan çalışmalara devam edilmesini istedi.
+Orijinal PDF'ler üst klasörde yok. Önceki analizdeki 5444 örneği, vardiya
+(s.2, 5, 10–17), tüketim ve kapasite (s.22–28) ile üretim akışı kullanıldı.
+Aşağıdaki yöntemler uygulama tercihidir, firma onayı sayılmamalı.
+
+**Yapıldı.** 0012 Shift, MaterialUse, ShiftEvent, MaterialAllocation.consumed
+ve üç ayrı firma yetkisi. Sistem yöneticisi dışındaki mevcut üyelerin yeni
+yetkileri varsayılan kapalı. Numaralı emirden vardiya tarihi, adı, personel,
+dakika ve miktar girilir. Malzemeler plan ihtiyacına orantılı, kümülatif
+üç basamaklı hesap ve rezervasyon sırasıyla tüketilir. Ek fire serbest
+lottan gerekçeyle düşer. Hata halinde vardiya ve tüm stok değişiklikleri
+geri alınır. İhtiyaç eksiği hesabında tüketilen miktar yeniden açılmaz.
+Stok uzlaştırma kalan rezervasyonu gösterir. Ürün onayı ve sevk ayrı belge
+satırı ve kullanıcıyla vardiya düzeyinde kısmi yapılabilir.
+0013 CapacitySlot ile firma yöneticisi emir başına tek isteğe bağlı aralık
+ayırır. Aynı iş merkezi adı veya atanmış kalıbın çakışması engellenir.
+İlk üretimden önce gerekçeyle zaman iptali yapılabilir. Vardiya raporunda
+üretim tarihleri, iş merkezi, çalışan, ürün, sipariş ve vardiya filtreleri,
+kişisel sütunlar, CSV ve malzeme bazlı net tüketim / fire bulunuyor.
+
+**Doğrulama.** ~/erp-snapshots/shifts18 ve calendar18 altında dağıtım öncesi
+kaynak, PostgreSQL ve medya arşivleri var. Yeni yedekler listelendi, tam geri
+yükleme denenmedi. Docker PostgreSQL son test 66/66. SQLite 61 geçti, beş
+eşzamanlılık testi atlandı. Aynı vardiyanın eşzamanlı gönderilmesi tek kayıt,
+çakışan iki zaman isteği tek rezervasyon üretti. Ek kg malzemesi sentetik
+test verisidir. İzole Firefox kabul testinde 5444 için 20 stok + 40 kabul
++ 4 yerine teslim, iş emri iptal / yeniden açma, takvim, 3+5 üretim,
+64 sac tüketimi, kalite, 8 sevk ve rapor doğrulandı. FIRMA_KILAVUZU.md,
+YOL_HARITASI.md ve qa/README.md güncellendi.
+
+**Canlı durum.** Compose ile 0012 ve 0013 uygulandı. Web ayakta, PostgreSQL
+sağlıklı. İki firma ve üç sipariş korundu. Test hareketleri ayrı veritabanında.
+Canlı Firefox 1350 ve 500 px genişlikte iş emirleri, takvim, rapor, sütunlar
+ve stok uzlaştırma sayfalarını açtı. Fiziksel telefon veya yük testi yapılmadı.
+Kullanıcı Docker grup üyeliği geçici cron işleriyle kullanıldı. İşler kaldırıldı.
+
+**Açıklar ve önerilen devam.** İlk somut adım kısmi ürün reddinin ve yeniden
+işlemenin modelini tasarlayıp 8 üründen 2'si reddedildiğinde en fazla 6
+ürünün sevk edilebildiği testi yazmak. Ardından gerekçeli ters kayıt, ürün
+lotu ve palet sevk bilgileri. Şu anda onaysızlar bekler, ürün reddi ve
+düzeltme yok. Personel ve merkez metindir. Takvimde otomatik kapasite
+optimizasyonu ve mola takvimi yok. Çok kalemli satış, finans, maliyet ve
+genel yönetim raporları henüz tamamlanmadı. Eski demo akışı ayrı duruyor.
+
+## 18 Aralık — numaralı iş emri ve son doğrulama
+
+**Kaynak ve kapsam.** Üst klasörde PDF yok. Buradaki üretim akışı, istek
+s.2, 8, 27, 28 ve 5444 örneği esas alındı. Kullanıcı genel ERP geliştirmesine
+devam edilmesini istedi. İşletmeye özgü onay ve rota kuralları açık.
+
+**Uygulandı.** 0011 WorkOrder. Hazırlıkta en az bir ihtiyaç, tam rezervasyon,
+lot ve malzeme eşleşmesi, tanımlı kalıpların hazır olması kontrol ediliyor.
+Firma yöneticisi planlama, stok ve iş emirleri açıkken iş merkezi, sorumlu ve
+bitiş giriyor. Hedef sipariş adedi. Sipariş başına tek açık emir, plan ve
+rezervasyon kilidi, üretim öncesi gerekçeli iptal, tekrar açılışta yeni numara.
+Planlanan operasyonlar kapatılabilir. Numaralı liste ve detay, eski sipariş
+bazlı listeden ayrı. İş emri açmak üretim başlatmıyor. Operasyonlar için
+uyarı gösterimi, kalıp yoksa geçiş, tek açık emir ve yönetici yetkisi ilk
+uygulama tercihleri. Kişisel sütunlar eski sipariş bazlı tabloda, yeni
+numaralı tablo sabit. Görevlerin tamamı canlı sistemde otomatik uygulanmıyor.
+
+**Doğrulama.** Yeni yedek ~/erp-snapshots/jobs18 altında. Docker Compose
+ile 0011 uygulandı. Firefox izole PostgreSQL testinde 5444 akışından sonra
+numaralı iş emri açıldı, plan kilidi ve gerekçeli iptal doğrulandı. İlk
+51 test sonrasında uygulama dağıtıldı. Eklenen üç testle son PostgreSQL
+sonucu 54/54. Eşzamanlı iki açılışta tek iş emri oluştu. SQLite 51 geçti,
+3 eşzamanlılık testi atlandı. Migration ve git diff kontrolleri temiz.
+PostgreSQL sağlıklı, web çalışıyor. Canlı Firefox üzerinden sipariş, iş
+emirleri, planlama, satın alma ve stok uzlaştırma açıldı. Canlıda üç sipariş,
+sıfır numaralı emir var. Testler geçici veritabanındaydı. Cron işleri kaldırıldı.
+
+**Önerilen devam.** Önce vardiya gerçekleşmesi için ayrı veri modeli, tarih,
+personel, süre, üretim adedi ve tekilleştirme anahtarı ekle. Ardından ayırma
+satırından lot bazlı tüketim ve fire hareketlerini ayrı tut. 5444 iki vardiya
+testinde 8 ürün ve 64 sac, ek malzemeli testte kg/adet ayrımı, fazla tüketim
+ve yinelenen bildirimin reddi, kısmi üretim sonrası iptal kilidi kontrol edilsin.
+Stok uzlaştırmada tüketileni ayrılan bakiyeden düşmeden gerçek üretimi
+açma. Ürün kalite, kısmi sevk, kapasite, finans onayı ve yük testleri hâlâ açık.
+
+## 18 Aralık — satın alma, stok kontrolü ve izole tarayıcı testi
+
+**Kapsam.** Kullanıcı geliştirme ve testlere onay beklemeden devam edilmesini
+istedi. Üst klasörde PDF bulunmadı. Bu dosyadaki satın alma, mal kabul, stok
+ve 5444 analizleri kullanıldı. Önerilen iş kuralları işletme kabulü değildir.
+
+**Yapıldı.** Satın almada firma ve kullanıcıya göre sütun seçimi, sipariş,
+malzeme, tedarikçi, ihtiyaç tarihi ve durum filtreleri, gecikme, teslim
+bekleyen, kontrolde, kabul, ret bakiyeleri, sayfalama ve filtreli CSV.
+Mal kabul satırına bağlantı ve ayrı dış hizmet listesi. Gecikme hesabı
+ihtiyaç tarihi geçmiş, teslim bekleyen talepleri kapsar.
+Stokta eski ve yeni lotların ayrı bakiyeleri, aynı kodlar için uyarı ve
+rezervasyon geçmişi. Birleştirme veya veri taşıma yapılmadı. 0010 ile
+ReservationRelease eklendi. Firma yöneticisi üretim öncesi, satın almaya
+bağlanmamış stok ayırmasını tek işlemde, gerekçe kaydıyla geri alabilir.
+Bu yönetici yetkisi yeni uygulama tercihidir. Açılışta seed_demo kaldırıldı.
+Önceden yüklenmiş firmalar ve siparişler aynen duruyor.
+
+**Kontrol.** Canlıda yedek öncesi ve sonrası 2 firma ve 3 sipariş var.
+~/erp-snapshots/procure18 altında kaynak, veritabanı ve medya yedeği.
+PostgreSQL arşivi ayrı bir geçici veritabanına geri yüklendi, kayıt sayıları
+kontrol edildi. Medya arşiv listesi doğrulandı, tam medya kurtarma denenmedi.
+Docker Compose ile kuruldu, 0010 uygulandı, DB healthy, web Up, giriş 200.
+Doğrudan soket erişimi olmayan kabukta kullanıcının Docker grup üyeliği
+geçici cron işleriyle kullanıldı. Bu görevler kaldırıldı.
+SQLite 46 geçti, 2 kilit testi atlandı. PostgreSQL 48/48 geçti. Bunların
+ikisi eşzamanlı teslim/kalite ve aynı rezervasyonu iki kez geri alma.
+Firefox canlıda 1350 ve 500 pikselde liste, filtre ve sütun kontrolü.
+İlk tarayıcı betiği filtreyi tedarikçi giriş alanıyla karıştırdı. Seçici
+düzeltildikten sonra temiz PostgreSQL test veritabanında otomatik kabul
+testi geçti. 5444 için 20 stok + 40 kabul + 4 yerine teslim = 64, eksik 0,
+3 rezervasyon. qa/run_browser.sh yeniden çalıştırıldı, PASS ve QA OK.
+Geçici test veritabanı kaldırıldı ve 18963 kapandı. Canlıya test kaydı yazılmadı.
+
+**Önerilen sonraki somut adım.** Planlama ihtiyaçlarının tam ayrılması,
+kalıp ve operasyon durumunu gösteren hazırlık kontrolü yaz. Ayrı iş emri
+kaydı ve tekrar açmayı önleyen kilit testiyle başla. Üretim başladığında
+geri almayı engelle ve eski tek malzemeli üretim geçişini ayrı tut.
+Depo hareket defteri, kısmi rezervasyon geri alma, teklif/finans onayı,
+işlem yetkileri, üretim ve sevk akışı, fiziksel cihaz ve yük testleri açık.
+Bu doğrulamalar tüm ERP'nin üretime hazır olduğunu göstermez.
+
+## 18 Aralık — sipariş alanları ve kişisel sütunlar
+
+**İstek ve kaynak.** Kullanıcı, firmaların sipariş bilgilerini ve sütunları
+kendilerinin ayarlayabilmesini istedi. PDF asılları yok. Mevcut analizdeki
+5444 örneği, teknik bilgiler ve s.28 liste gereksinimleri kullanıldı.
+
+**Uygulandı.** 0009 ile Order.custom_values, ScreenRevision ve PersonalView.
+Firma yöneticisi satış ekranında başlıkları, sırayı, giriş, zorunluluk ve
+varsayılan listeyi ayarlar. Altı tür özel alan, arşivleme, son 10 sürümden
+geri dönüş, modül kontrolü, sipariş formu, detay ve planlama doğrulaması
+eklendi. Sipariş tablosunda arama, teslim aralığı, durum, sıralama, sayfalama
+ve filtreli CSV var. Sipariş, planlama stoğu ve iş emri kişisel sütun
+tercihleri firma, ekran ve kullanıcı bazında saklanıyor. FIRMA_KILAVUZU.md
+güncellendi. Firma içeriklerine özel yeni zorunlu alan dayatılmadı.
+
+**Doğrulama.** Ön yedek ~/erp-snapshots/fields18/ altında. Docker Compose
+ile güncellendi, PostgreSQL üzerinde 41/41 test geçti. 0009 uygulandı,
+iki sipariş korundu. Firefox ile Tailscale adresinden giriş, iki firma,
+sipariş listesi ve detay, alan türü seçimi, kişisel sıralama, stok ve iş
+emri sütun sayfaları doğrulandı. Yazma senaryoları test veritabanındaydı.
+Canlı tercihler değiştirilmedi. Dar pencere kontrolü fiziksel telefon testi
+yerine geçmez. Tam yedek geri yükleme tatbikatı yapılmadı.
+
+**Sınırlar ve önerilen devam.** Gizleme yetkilendirme sağlamaz. Özel alan
+tanımlama yalnız siparişlerde, özel seçenekler ve tür ekleme sonrası sabit.
+İş emri listesi mevcut siparişlerden türetiliyor. Eski demo stoğu ayrı.
+Sonraki öneri satın alma talep listesini ortak kişisel sütun altyapısına
+bağlamak, tedarikçi ve teslim filtrelerini, kapalı modül ve firma ayrımı
+testlerini eklemek. Stok uzlaştırması ve çok kalemli sipariş hâlâ açık.
+
+## 18 Aralık — genel ERP, firma profilleri ve mal kabul
+
+**Güncel talimat.** Kullanıcı orijinal PDF'ler olmadan mevcut analizlerle
+geliştirmeye başlanmasını, Özdekan gereksinimlerinin o firmaya uygulanmasını,
+ERP'nin genel amaçlı ve modüllerin firma bazlı seçilebilir olmasını istedi.
+Orijinal PDF'ler bu bilgisayarda bulunamadı. Buradaki süreç analizi, özellikle
+s.8 ve 28, satın alma ve üretim eşleştirmeleri kullanıldı.
+
+**Uygulandı.** Django oturum açma, üyelik ve firma kapsamı, modül yönetimi
+ve giriş kalite yetkileri, sistem yöneticisi için yeni firma ve kullanıcı
+yönetimi. Başlangıç şablonları ticaret, üretim, kalıplı üretim. Firma ekranı,
+doğrudan URL ve bağlı POST işlemleri kontrol ediliyor. Modül kapanınca veriler
+saklanıyor. Değişiklikler sürüm ve kullanıcıyla kaydediliyor. Eski manufacturing
+bayrağı eski tek malzemeli akışın stok/sevk hesabı için korundu. Yeni modüller
+ayrıca seçiliyor. Özdekan 9 seçenek, Örnek Ticaret 4 seçenek ile başladı.
+
+Özdekan demo 5444 için yeni reçetede adet başına 8 sac tanımlandı. 160 adetlik
+eski lot yeni stoğa kopyalanmadı. Gerçek sipariş planlamaya gönderilmedi.
+Yeni mal kabul ekranında kısmi teslim, bekleyen kontrol, kısmi veya tam ret,
+yerine teslim ve kabul edilen miktarın otomatik rezervasyonu var. Bu, belgede
+açık kalan kalite ve ayırma kuralı için ilk uygulama tercihi. İşletme onayı
+alınmış sayılmamalı. Her teslim satırı ayrı lot kaydı oluşturur. Kabul edilen
+miktarın tamamı siparişe ayrıldığından serbest bakiye sıfır olur.
+
+**Ortam.** Docker Compose ile 0004–0008 uygulandı. Gunicorn ve WhiteNoise
+kullanılıyor. DEBUG kapalı. Mevcut Tailscale 8000 adresi korundu. Yerel .env
+Git ve Docker build dışında. Değişiklik öncesi PostgreSQL ve media yedekleri
+~/erp-snapshots/modules18/ altında. Arşiv listeleri kontrol edildi, tam geri
+yükleme denenmedi. Docker grubunu gören geçici kullanıcı cron görevleri
+kullanıldı. İlk yönetici hesabı oluşturuldu. Parolaları depoya yazmayın.
+
+**Docker testleri.** PostgreSQL geçici test_erp üzerinde toplam 36 test geçti.
+İki ayrı kullanıcının aynı anda teslim ve ardından kalite kararı göndermesi
+tek teslim kaydı, tek 64 adet rezervasyon ve sıfır açık ihtiyaçla sonuçlandı.
+Canlı kod sonrasında yalnız test ve belge eklendi. Cron görevleri kaldırıldı.
+
+**Kontrol.** SQLite 35 test başarılı, PostgreSQL kilit testi SQLite'da atlandı.
+Firefox ile canlı giriş, iki firma, modül seçimleri ve çıkış doğrulandı.
+390 piksel görünümde yeni firma, modül, sipariş, üyelik ve teslim sayfaları
+yatay taşmadan açıldı. Kalıcı sipariş sayısı 2. Canlı veriye test teslimi
+yazılmadı. Yeni ekranların kayıt senaryoları geçici test veritabanında çalıştı.
+
+**Kalanlar.** Üyeler açık modüllerde standart yazma yetkisine sahip. İşlem
+bazlı roller, giriş denemesi sınırı, TLS, demo verilerinin temiz kurulumdan
+ayrılması, düzeltme ve iade, finans onayı ve yeni planlamanın iş emri,
+kalite ve sevke bağlanması eksik. Üretime hazır tam ERP değildir.
+
+**Önerilen devam.** FIRMA_KILAVUZU.md ve YOL_HARITASI.md'ye bak. İlk adım
+Lot ve MaterialLot bakiyelerinin uzlaştırma raporunu salt okunur üretmek,
+ardından depo hareket defteri ve rezervasyon geri alma testleri. Sonraki
+aşama çok malzemeli iş emri. Bu sıralama kullanıcı onayı bekleyen öneridir.
+Aşağıdaki eski durum değerlendirmeleri kendi tarihleri için geçerlidir.
+
+## 16 Aralık 2026 — Yerel yapay zekâ cevap kesintisi
+
+Önceki 4096 bağlamın dolduğu ve 1024 çıkış tavanına ulaşıldığı doğrulandı.
+Ollama ve Open WebUI 12288 bağlama geçirildi. Özel profiller ve sohbet
+ayarlarında num_predict=-1, WebUI özetleme eşiği 5600, yeni belgelerde tam
+metin eşiği 4000 karakter. Analiz profilinin çakışan selamlama talimatı
+kaldırıldı. 4073 giriş tokenı ile kesilen cevap tekrar testinde Ollama,
+WebUI ve yerel Tailscale adresinde 194 tokenla sonuna ulaştı. Üç model
+24 maddelik yanıtı bitirdi. WebSocket özetleme ve sentetik PDF doğrulandı.
+Ayrıntılar masaüstündeki Yanit-Kesintisi-16-Aralik.md içinde. Takas doldu,
+OOM görülmedi. İçerik hataları devam edebilir. Sonraki kontrol uzak cihazda
+önceden kesilmiş konuşmadan yeni istem denemesi. ERP koduna ve verilerine
+dokunulmadı, ERP ve Portainer HTTP 200. ERP testleri ve iş akışı PDF'leri
+bu altyapı çalışmasında yeniden ele alınmadı.
+
+## 15 Aralık 2026 — Open WebUI kısa mesaj düzeltmesi
+
+Oturum kimlikli Merhaba isteğinde HTTP 400 yeniden üretildi. WebUI'de
+otomatik yerleşik araçlar kapatıldı, belge aktarımı için legacy seçildi.
+Sekiz sohbet seçeneği 4096 bağlam ve 1024 yanıt sınırıyla HTTP 200 ve
+tam akış verdi. PDF ve embedding doğrulandı. Masaüstü raporu güncellendi.
+ERP koduna dokunulmadı, ERP testleri ve süreç PDF incelemesi yapılmadı.
+Sonraki kontrol açık tarayıcı sekmesini yenileyip yeni sohbette denemek.
+
+## 15 Aralık 2026 — Ubuntu üzerinde ayrı yerel yapay zekâ sunucusu
+
+Kullanıcının altyapı talebiyle ERP deposu dışında Ollama, üç Qwen sohbet/kod
+modeli, Qwen3 Embedding, Open WebUI, Continue ve Tailscale üzerinden anahtarlı
+API kuruldu. Ayrıntılar yerel masaüstündeki Yerel-Yapay-Zeka-Raporu.md içinde.
+ERP/MES koduna bağlantı veya veri aktarımı yapılmadı. İleride entegrasyon
+istenirse ilk adım, hedef konteynerden /api/models erişimini salt okunur
+doğrulamak ve sunucu tarafı anahtar yönetimini belirlemek. Model testlerinde
+çizelgeleme hataları görüldü. Otomatik iş kararı verilmemeli.
+
+Ubuntu kopyasında önceden değişmiş compose.yaml ve core/settings.py korundu.
+ERP web burada Tailscale IPv4 üzerinde 8000 portunda, eski localhost kaydı
+bu makineyi yansıtmıyor. Mevcut ERP web ve PostgreSQL konteynerleri aynı
+kimliklerle çalışmaya devam etti, DB healthy, ERP yönlendirme sonrası ve
+Portainer HTTP 200. ERP testleri çalıştırılmadı, süreç PDF'leri altyapı
+çalışmasında tekrar okunmadı. Yapay zekâ tarafında 27 performans ölçümü,
+örnek iki dilli PDF sorgusu ve API kontrolleri yapıldı. Uzak cihaz, gerçek
+yeniden başlatma ve VS Code içi etkileşim kontrolü bekliyor.
 
 ## 12 Aralık: GitHub bağlantısı
 

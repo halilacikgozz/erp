@@ -1,0 +1,20 @@
+{% if active_job %}
+<section><h2>Plan kilitli</h2>
+{% if modules.jobs %}<a href="{% url 'work_order' company.pk active_job.pk %}">{{ active_job.number }} · İş emrini aç</a>{% else %}Açık iş emrini görmek için İş emirleri modülünü etkinleştirin.{% endif %}
+<p>Operasyonlar tamamlanabilir. Plan değişiklikleri için önce açık iş emri iptal edilmelidir.</p>
+</section>
+{% elif modules.jobs %}
+<section>
+<h2>İş emri hazırlığı</h2>
+{% if problems %}<ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+{% else %}<p class="status">Malzeme ve tanımlı kalıp kontrolleri geçti.</p>{% endif %}
+<p>{{ open_operations }} tamamlanmamış operasyon var. Operasyonlar iş emri açıldıktan sonra da tamamlanabilir.</p>
+{% if not modules.stock %}<p>İş emri için stok modülünü etkinleştirin.</p>
+{% elif not manager %}<p>İş emrini firma yöneticisi açabilir.</p>
+{% elif not problems %}
+<form method="post" action="{% url 'plan_action' company.pk order.pk %}">{% csrf_token %}
+{{ job_form.as_div }}
+<p>İş emri açıldığında plan ve rezervasyonlar kilitlenir. Üretim otomatik başlamaz.</p>
+<button name="action" value="issue">{{ order.quantity }} adet için iş emri aç</button></form>
+{% endif %}
+</section>{% endif %}

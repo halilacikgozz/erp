@@ -1,20 +1,56 @@
 {% load static django_htmx %}<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sipariş takibi · {{ company.name }}</title><link rel="stylesheet" href="{% static 'erp.css' %}">{% htmx_script %}
-<body>{% include 'navigation.html' %}
-<main><p class="eyebrow">{{ company.name }} / Satış</p><h1>Satış ve pazarlama</h1>
+<body>{% include 'navigation.html' %}<div class="app-frame">{% include 'sidebar.html' %}
+<main class="page-main"><div class="page-heading"><div><p class="eyebrow">{{ company.name }} / Satış</p><h1>Satış ve pazarlama</h1></div></div>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-<div class="layout"><aside><h2>Siparişler</h2>{% for row in orders %}<a class="row {% if row == order %}active{% endif %}" href="{% url 'order' company.pk row.pk %}"><b>#{{ row.number }}</b><small>{{ row.customer }}</small></a>{% endfor %}
-<a class="row active" href="{% url 'create' company.pk %}">＋ Yeni sipariş</a></aside>
+<p><a href="{% url 'workspace' company.pk %}">← Siparişler</a></p>
 {% if order %}<article><section><div class="title"><div><p class="eyebrow">Sipariş #{{ order.number }}</p><h2>{{ order.product.name }}</h2></div><b class="status">{% if order.remaining == 0 %}Tamamlandı{% elif order.started %}İşlemde{% else %}Açık{% endif %}</b></div><p>{{ order.customer }} · Teslim {{ order.due|date:"d.m.Y" }}</p>
-<div class="metrics"><div><small>Sipariş</small><b>{{ order.quantity }}</b></div>{% if company.manufacturing %}<div><small>Üretilecek</small><b>{{ order.to_make }}</b></div><div><small>Kalite bekleyen</small><b>{{ order.pending }}</b></div>{% endif %}<div><small>Sevk edildi</small><b>{{ order.shipped }}</b></div><div><small>Sevk bekleyen</small><b>{{ order.remaining }}</b></div></div></section>
+<div class="metrics"><div><small>Sipariş</small><b>{{ order.quantity }}</b></div>{% if company.manufacturing and modules.jobs %}<div><small>Üretilecek</small><b>{{ order.to_make }}</b></div><div><small>Kalite bekleyen</small><b>{{ order.pending }}</b></div>{% endif %}<div><small>Sevk edildi</small><b>{{ order.shipped }}</b></div><div><small>Sevk bekleyen</small><b>{{ order.remaining }}</b></div></div></section>
 <section><h3>Ürün detayları ve sipariş dosyaları</h3><p>Durum: <b>{{ order.get_stage_display }}</b></p>
-{% if order.stage == 'draft' and not order.started %}<form method="post" enctype="multipart/form-data" action="{% url 'order_details' company.pk order.pk %}">{% csrf_token %}<div class="form-grid">{% for field in technical_form %}<div {% if field.name == 'details' %}class="full-width"{% endif %}>{{ field.label_tag }}{{ field }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endfor %}</div><label>Teknik resim ve diğer dosyalar (dosya başına en fazla 20 MB)<input type="file" name="files" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx,.dwg,.dxf,.step,.stp,.zip"></label><button>Detayları ve dosyaları kaydet</button></form>{% else %}{% include 'order_technical_summary.html' %}{% endif %}
+{% if order.stage == 'draft' and not order.started %}<form method="post" enctype="multipart/form-data" action="{% url 'order_details' company.pk order.pk %}">{% csrf_token %}{% include 'order_fields.html' with form=technical_form %}<label>Teknik resim ve diğer dosyalar (dosya başına en fazla 20 MB)<input type="file" name="files" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx,.dwg,.dxf,.step,.stp,.zip"></label><button>Detayları ve dosyaları kaydet</button></form>{% else %}{% include 'order_technical_summary.html' %}{% endif %}
+{% if order.stage == 'draft' and modules.recipes %}
+<section><h3>Sipariş reçetesi</h3>
+{% if order.recipe_lines.exists %}<p>Bu sipariş kendi reçetesini kullanır.</p>
+<ul>{% for line in order.recipe_lines.all %}<li>{{ line.material }} · {{ line.quantity }} / ürün</li>{% endfor %}</ul>
+{% elif order.selected_recipe %}<p>Seçili bağımsız reçete: <b>{{ order.selected_recipe }}</b> · Baz çıktı {{ order.selected_recipe.output_quantity }} {{ order.selected_recipe.output_unit }}</p>
+<ul>{% for line in order.selected_recipe.components.all %}<li>{{ line.material }} · {{ line.quantity }} / baz çıktı · fire {{ line.scrap_percent }}%</li>{% empty %}<li>Reçetede bileşen yok.</li>{% endfor %}</ul>
+{% else %}<p>Bağımsız reçete seçilmemiş. Ürün varsayılan reçetesi kullanılır.</p>
+<ul>{% for line in order.product.recipe_lines.all %}<li>{{ line.material }} · {{ line.quantity }} / ürün (eski reçete)</li>{% empty %}<li>Ürüne bağımsız reçete bağlanmamış.</li>{% endfor %}</ul>{% endif %}
+{% if manager %}
+<details><summary>{% if order.recipe_lines.exists %}Sipariş reçetesini düzenle{% else %}Bu siparişe özel reçete tanımla{% endif %}</summary>
+<p>Satırları sipariş miktarı başına girin. Bir özel reçete kaydedilince ürün varsayılan reçetesi bu sipariş için kullanılmaz.</p>
+{% if order.product.recipe_links.all %}<form method="post" action="{% url 'order_recipe' company.pk order.pk %}">{% csrf_token %}<label>Ürüne bağlı bağımsız reçete<select name="recipe" required><option value="">Reçete seçin</option>{% for link in order.product.recipe_links.all %}{% if link.recipe.state == 'active' %}<option value="{{ link.recipe.pk }}" {% if link.recipe_id == order.selected_recipe_id %}selected{% endif %}>{{ link.recipe }}{% if link.is_default %} · Varsayılan{% endif %}</option>{% endif %}{% endfor %}</select></label><button name="action" value="select_recipe">Bu reçeteyi siparişe seç</button></form>{% endif %}
+<form method="post" action="{% url 'order_recipe' company.pk order.pk %}" id="order-recipe">{% csrf_token %}
+<div id="recipe-rows">
+{% if order.recipe_lines.exists %}{% for line in order.recipe_lines.all %}
+<div class="inputs recipe-row"><label>Malzeme<select name="material"><option value="">Malzeme seçin</option>{% for material in company.material_set.all %}<option value="{{ material.pk }}" {% if material.pk == line.material_id %}selected{% endif %}>{{ material.code }} · {{ material.name }}</option>{% endfor %}</select></label><label>Miktar / ürün<input name="quantity" type="number" min="0.001" step="0.001" value="{{ line.quantity }}"></label><button type="button" data-remove>Satırı kaldır</button></div>
+{% endfor %}{% else %}<div class="inputs recipe-row"><label>Malzeme<select name="material"><option value="">Malzeme seçin</option>{% for material in company.material_set.all %}<option value="{{ material.pk }}">{{ material.code }} · {{ material.name }}</option>{% endfor %}</select></label><label>Miktar / ürün<input name="quantity" type="number" min="0.001" step="0.001"></label><button type="button" data-remove>Satırı kaldır</button></div>{% endif %}
+</div>
+<button type="button" id="add-recipe-row">Malzeme satırı ekle</button>
+<button name="action" value="save">Sipariş reçetesini kaydet</button></form>
+<form method="post" action="{% url 'order_recipe' company.pk order.pk %}">{% csrf_token %}<button name="action" value="use_product">Ürün varsayılan reçetesini kullan</button></form>
+</details>
+{% endif %}
+</section>{% endif %}
 {% for file in order.attachments.all %}<p><a href="{% url 'download' company.pk file.pk %}">{{ file.name }}</a></p>{% empty %}<p>Henüz dosya eklenmedi.</p>{% endfor %}
-{% if company.manufacturing %}{% if order.stage == 'draft' and not order.started %}<p>Detayları ve dosyaları kaydettikten sonra gönderin. Ürün reçetesi <a href="{% url 'catalog' company.pk %}">Ürün ve reçete</a> alanında tanımlanır.</p><form method="post" action="{% url 'submit_planning' company.pk order.pk %}">{% csrf_token %}<button>Üretim planlamaya gönder</button></form>{% elif order.stage == 'planning' %}<p><a href="{% url 'plan_order' company.pk order.pk %}">Siparişin üretim planını aç →</a></p>{% endif %}{% endif %}</section>
-{% if order.product.stock_id and order.stage == 'draft' %}<details><summary>Önceki demo: tek malzemeli üretim / sevk akışı</summary>
+{% if modules.planning %}{% if order.stage == 'draft' and not order.started %}<p>Detayları ve dosyaları kaydettikten sonra gönderin. {% if modules.recipes %}Reçete <a href="{% url 'recipes' company.pk %}">Reçeteler</a> modülünde yönetilir.{% endif %}</p>{% if modules.recipes %}<form method="post" action="{% url 'submit_planning' company.pk order.pk %}">{% csrf_token %}<button>Üretim planlamaya gönder</button></form>{% else %}<p>Üretim planlamaya geçmek için Reçeteler modülünü etkinleştirin.</p>{% endif %}{% elif order.stage == 'planning' %}<p><a href="{% url 'plan_order' company.pk order.pk %}">Siparişin üretim planını aç →</a></p>{% endif %}{% endif %}</section>
+{% if modules.stock and not company.manufacturing or modules.stock and modules.jobs %}{% if order.product.stock_id and order.stage == 'draft' %}<details><summary>Önceki demo: tek malzemeli üretim / sevk akışı</summary>
 <section><h3>{% if company.manufacturing %}Malzeme ve iş emri{% else %}Stoktan karşılama{% endif %}</h3><p>{{ order.product.stock.item }} · {{ order.product.stock.code }} {% if company.manufacturing %}· {{ order.product.work_center }}{% endif %}</p><p>Toplam ihtiyaç <b>{{ order.needed }}</b> · Serbest stok <b>{{ order.product.stock.available }}</b> · Bu işe ayrılan <b>{{ order.reserved }}</b></p>
 {% if not order.started %}<form method="post" action="{% url 'change' company.pk order.pk %}">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><button name="action" value="start">{% if company.manufacturing %}Malzemeyi ayır ve iş emri aç{% else %}Stok ayır{% endif %}</button></form>{% endif %}</section>
 {% if order.started and company.manufacturing %}
 {% if order.to_make %}<section><h3>Vardiya kaydı</h3><form method="post" action="{% url 'change' company.pk order.pk %}">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><div class="inputs"><label>Üretilen adet<input type="number" name="qty" min="1" max="{{ order.to_make }}" required></label><label>Tüketim (fire dahil)<input type="number" name="consumed" min="1" required></label><label>Malzeme firesi<input type="number" name="scrap" min="0" value="0"></label></div><button name="action" value="produce">Üretimi kaydet</button></form></section>{% endif %}
 {% if order.pending %}<section><h3>Kalite kontrolü</h3><form method="post" action="{% url 'change' company.pk order.pk %}">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><label>Onaylanacak adet<input name="qty" type="number" min="1" max="{{ order.pending }}" required></label><button name="action" value="approve">Kalite onayı ver</button></form></section>{% endif %}{% endif %}
 {% if order.ready %}<section><h3>Sevkiyat</h3><form method="post" action="{% url 'change' company.pk order.pk %}">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><label>Sevk edilecek adet (hazır {{ order.ready }})<input type="number" name="qty" min="1" max="{{ order.ready }}" required></label><button name="action" value="ship">Sevki kaydet</button></form></section>{% endif %}
-</details>{% endif %}<section><h3>İşlem geçmişi</h3>{% for event in order.entries.all %}<div class="event"><time>{{ event.created|date:"d.m H:i" }}</time><span>{{ event.label }}</span><b>{{ event.amount }}</b></div>{% empty %}<p>Henüz hareket kaydedilmedi.</p>{% endfor %}</section></article>{% endif %}</div></main></body></html>
+</details>{% endif %}{% endif %}<section><h3>İşlem geçmişi</h3>{% for event in order.entries.all %}<div class="event"><time>{{ event.created|date:"d.m H:i" }}</time><span>{{ event.label }}</span><b>{{ event.amount }}</b></div>{% empty %}<p>Henüz hareket kaydedilmedi.</p>{% endfor %}</section></article>{% endif %}</main></div><script>
+document.querySelector('#add-recipe-row')?.addEventListener('click', () => {
+ const rows=document.querySelector('#recipe-rows'), first=rows.querySelector('.recipe-row');
+ if(rows.children.length>=30) return;
+ const row=first.cloneNode(true);
+ row.querySelector('select').value='';
+ row.querySelector('input').value='';
+ rows.append(row);
+});
+document.querySelector('#recipe-rows')?.addEventListener('click', event => {
+ if(event.target.matches('[data-remove]') && document.querySelectorAll('.recipe-row').length>1)
+  event.target.closest('.recipe-row').remove();
+});
+</script></body></html>

@@ -1,5 +1,11 @@
 from django import forms
-from .models import Material, MaterialLot, Product, RecipeLine, Mold, MoldRequirement, PlannedOperation, Order
+from django.db.models import Q
+from datetime import date
+from decimal import Decimal
+from .order_schema import OrderSchema, LABELS, custom_field
+from .modules import active_modules
+from .models import (Material, MaterialLot, Product, RecipeLine, Recipe, RecipeComponent,
+                     ProductRecipe, Mold, MoldRequirement, PlannedOperation, Order)
 
 
 class MaterialForm(forms.ModelForm):
@@ -23,8 +29,8 @@ class MaterialLotForm(forms.ModelForm):
 class ProductForm(forms.ModelForm):
     class Meta:
         model = Product
-        fields = ["name", "work_center"]
-        labels = {"name": "Ürün adı", "work_center": "İş merkezi"}
+        fields = ["code", "name", "family", "unit", "description", "is_active", "work_center"]
+        labels = {"name": "Ürün adı", "work_center": "Varsayılan iş merkezi"}
 
 
 class RecipeForm(forms.ModelForm):
@@ -38,6 +44,76 @@ class RecipeForm(forms.ModelForm):
         if value <= 0:
             raise forms.ValidationError("Miktar sıfırdan büyük olmalı.")
         return value
+
+
+class RecipeCardForm(forms.ModelForm):
+    version = forms.IntegerField(label="Revizyon", min_value=1, max_value=32767)
+    output_quantity = forms.DecimalField(label="Çıktı baz miktarı", min_value=Decimal("0.001"),
+                                         max_digits=12, decimal_places=3)
+
+    class Meta:
+        model = Recipe
+        fields = ["code", "name", "kind", "version", "output_quantity", "output_unit",
+                  "description", "effective_from", "effective_until"]
+        widgets = {"effective_from": forms.DateInput(attrs={"type": "date"}),
+                   "effective_until": forms.DateInput(attrs={"type": "date"})}
+
+    def __init__(self, *args, company, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.company = company
+
+    def clean(self):
+        data = super().clean()
+        if data.get("effective_from") and data.get("effective_until") and data["effective_until"] < data["effective_from"]:
+            raise forms.ValidationError("Reçete geçerlilik bitişi başlangıçtan önce olamaz.")
+        return data
+
+
+class RecipeComponentForm(forms.ModelForm):
+    quantity = forms.DecimalField(label="Miktar / baz çıktı", min_value=Decimal("0.001"),
+                                  max_digits=12, decimal_places=3)
+    scrap_percent = forms.DecimalField(label="Fire yüzdesi", min_value=Decimal("0"),
+                                        max_value=Decimal("100"), max_digits=6, decimal_places=3,
+                                        initial=Decimal("0"))
+
+    class Meta:
+        model = RecipeComponent
+        fields = ["recipe", "material", "quantity", "scrap_percent", "notes"]
+        labels = {"recipe": "Reçete", "material": "Malzeme", "quantity": "Miktar / baz çıktı"}
+
+    def __init__(self, *args, company, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["recipe"].queryset = Recipe.objects.filter(company=company)
+        self.fields["material"].queryset = Material.objects.filter(company=company)
+
+    def clean_recipe(self):
+        recipe = self.cleaned_data["recipe"]
+        if recipe.state != "draft":
+            raise forms.ValidationError("Yürürlükteki reçete değiştirilemez. Yeni bir revizyon oluşturun.")
+        return recipe
+
+
+class ProductRecipeForm(forms.ModelForm):
+    class Meta:
+        model = ProductRecipe
+        fields = ["product", "recipe", "is_default", "effective_from", "effective_until"]
+        labels = {"product": "Ürün", "recipe": "Bağımsız reçete", "is_default": "Varsayılan reçete"}
+        widgets = {"effective_from": forms.DateInput(attrs={"type": "date"}),
+                   "effective_until": forms.DateInput(attrs={"type": "date"})}
+
+    def __init__(self, *args, company, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["product"].queryset = Product.objects.filter(company=company, is_active=True)
+        self.fields["recipe"].queryset = Recipe.objects.filter(company=company, state="active")
+
+    def clean(self):
+        data = super().clean()
+        product, recipe = data.get("product"), data.get("recipe")
+        if product and recipe and recipe.output_unit != product.unit:
+            self.add_error("recipe", "Reçete çıktı birimi ürünün satış birimiyle eşleşmeli.")
+        if data.get("effective_from") and data.get("effective_until") and data["effective_until"] < data["effective_from"]:
+            raise forms.ValidationError("Ürün–reçete ilişkisinin bitişi başlangıçtan önce olamaz.")
+        return data
 
 
 class MoldForm(forms.ModelForm):
@@ -77,10 +153,48 @@ class OrderTechnicalForm(forms.ModelForm):
             "volume_per_piece": "Bir adet ürünün hacmi. Sipariş adediyle karıştırılmamalıdır.",
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, company, modules=None, **kwargs):
         super().__init__(*args, **kwargs)
-        # Eski istemciler ve mevcut siparişler için eksik değer 1 kabul edilir.
-        self.fields["serial_start"].required = False
+        self.instance.company = company
+        self.schema = OrderSchema(company, modules)
+        for key in list(self.fields):
+            if key == "selected_recipe":
+                continue
+            if key not in self.schema.active or not self.schema.active[key]["entry"]:
+                del self.fields[key]
+        for key, col in self.schema.active.items():
+            if not col["entry"]:
+                continue
+            if key not in LABELS:
+                self.fields[key] = custom_field(col)
+                value = self.instance.custom_values.get(key)
+                if value is not None and col["kind"] == "decimal":
+                    value = Decimal(value)
+                self.initial[key] = value
+            if key in self.fields:
+                self.fields[key].label = col["label"]
+                self.fields[key].required = col["required"]
+        self.order_fields(self.schema.active)
+        self.layout_version = f"{self.schema.version}-{company.module_version}"
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.data.get("layout_version", self.layout_version) != self.layout_version:
+            raise forms.ValidationError("Sipariş alanları değişti. Sayfayı yenileyip bilgileri kontrol edin.")
+        return cleaned
+
+    def save(self, commit=True):
+        values = self.instance.custom_values.copy()
+        for key in self.fields:
+            if key in LABELS or key == "selected_recipe" or key not in self.data:
+                continue
+            value = self.cleaned_data.get(key)
+            if value in ("", None):
+                values.pop(key, None)
+            else:
+                values[key] = str(value) if isinstance(value, (date, Decimal)) else value
+        self.instance.custom_values = values
+        return super().save(commit=commit)
 
     def clean_serial_start(self):
         value = self.cleaned_data["serial_start"]
@@ -92,16 +206,21 @@ class OrderTechnicalForm(forms.ModelForm):
 
 
 class OrderCreateForm(OrderTechnicalForm):
+    selected_recipe = forms.ModelChoiceField(queryset=Recipe.objects.none(), label="Üretim reçetesi",
+                                             required=False, help_text="Ürün varsayılanı önerilir; siparişe uygun reçeteyi seçin.")
+
     class Meta(OrderTechnicalForm.Meta):
-        fields = ["number", "customer", "product", "quantity", "due"] + ORDER_TECHNICAL_FIELDS
+        fields = ["number", "customer", "product", "selected_recipe", "quantity", "due"] + ORDER_TECHNICAL_FIELDS
         labels = {"number": "Sipariş numarası", "customer": "Müşteri / firma", "product": "Ürün adı",
                   "quantity": "Sipariş adedi", "due": "Teslim tarihi"}
         widgets = {**OrderTechnicalForm.Meta.widgets, "due": forms.DateInput(attrs={"type": "date"})}
 
-    def __init__(self, *args, company, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.instance.company = company
-        self.fields["product"].queryset = Product.objects.filter(company=company)
+    def __init__(self, *args, company, modules=None, **kwargs):
+        super().__init__(*args, company=company, modules=modules, **kwargs)
+        self.fields["product"].queryset = Product.objects.filter(company=company, is_active=True)
+        self.fields["selected_recipe"].queryset = Recipe.objects.filter(company=company, state="active")
+        if "recipes" not in (modules if modules is not None else active_modules(company)):
+            self.fields.pop("selected_recipe")
         self.fields["quantity"].min_value = 1
         self.fields["quantity"].max_value = 1000000
         self.fields["quantity"].widget.attrs.update(min=1, max=1000000)
@@ -117,3 +236,29 @@ class OrderCreateForm(OrderTechnicalForm):
         if Order.objects.filter(company=self.instance.company, number=value).exists():
             raise forms.ValidationError("Bu sipariş numarası firmada zaten kullanılıyor.")
         return value
+
+    def clean(self):
+        cleaned = super().clean()
+        product, recipe = cleaned.get("product"), cleaned.get("selected_recipe")
+        due = cleaned.get("due")
+        if product and recipe:
+            link = ProductRecipe.objects.filter(product=product, recipe=recipe).first()
+            if not link:
+                self.add_error("selected_recipe", "Bu reçete seçilen ürünle ilişkilendirilmemiş.")
+            elif recipe.output_unit != product.unit:
+                self.add_error("selected_recipe", "Reçete çıktı birimi ürünün satış birimiyle eşleşmeli.")
+            elif due and ((link.effective_from and link.effective_from > due) or
+                          (link.effective_until and link.effective_until < due)):
+                self.add_error("selected_recipe", "Bu ürün–reçete ilişkisi sipariş termininde geçerli değil.")
+        if product and not recipe and "selected_recipe" in self.fields:
+            defaults = ProductRecipe.objects.filter(product=product, is_default=True, recipe__state="active")
+            if due:
+                defaults = defaults.filter(Q(effective_from__isnull=True) | Q(effective_from__lte=due),
+                                           Q(effective_until__isnull=True) | Q(effective_until__gte=due))
+            default = defaults.select_related("recipe").first()
+            if default:
+                if default.recipe.output_unit == product.unit:
+                    cleaned["selected_recipe"] = default.recipe
+                else:
+                    self.add_error("selected_recipe", "Ürün varsayılan reçetesinin çıktı birimi eşleşmiyor.")
+        return cleaned

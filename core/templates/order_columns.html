@@ -1,0 +1,36 @@
+{% extends 'base.html' %}{% load static %}
+{% block content %}
+<p><a href="{% url 'workspace' company.pk %}">← Siparişler</a></p>
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+<section>
+<h2>Yeni alan ekle</h2>
+<form method="post" class="tools">{% include 'revision_inputs.html' %}{{ add.as_div }}<button name="action" value="add">Alan ekle</button></form>
+<small>Örneğin müşteri referansı veya sertifika türü ekleyebilirsiniz. Seçim listesinin seçeneklerini eklerken belirleyin. Her ekleme ayrı kaydedilir.</small>
+</section>
+<section>
+<h2>Firma düzeni</h2>
+<p>Sıra hem giriş formuna hem varsayılan listeye uygulanır. Temel alanlar zorunludur. Hesaplanan bilgiler otomatik gelir.</p>
+<p>Bir özel alanı arşivlemek için form ve liste işaretlerini kaldırın. Kayıtlı değerler korunur. Sütun gizlemek erişimi kısıtlamaz.</p>
+<form method="post">{% include 'revision_inputs.html' %}
+<div class="sheet"><table>
+<thead><tr><th>Sıra</th><th>Başlık</th><th>Tür</th><th>Form</th><th>Zorunlu</th><th>Liste</th></tr></thead>
+<tbody>{% for row in rows %}
+<tr><td>{% include 'move_buttons.html' %}<input type="hidden" name="key" value="{{ row.key }}"></td>
+<td><input aria-label="{{ row.label }} başlığı" name="label_{{ row.key }}" value="{{ row.label }}" maxlength="64" required>{% if row.original and row.original != row.label %}<small>{{ row.original }}</small>{% endif %}</td>
+<td>{% if row.core %}Temel{% elif row.calculated %}Hesaplanan{% else %}{{ row.type_label|default:'Standart' }}{% endif %}
+{% if row.options %}<small>{{ row.options|join:' · ' }}</small>{% endif %}</td>
+<td><input type="checkbox" aria-label="{{ row.label }} form" name="entry_{{ row.key }}" {% if row.entry %}checked{% endif %} {% if row.core or row.calculated %}disabled{% endif %}></td>
+<td><input type="checkbox" aria-label="{{ row.label }} zorunlu" name="required_{{ row.key }}" {% if row.required %}checked{% endif %} {% if row.core or row.calculated %}disabled{% endif %}></td>
+<td><input type="checkbox" aria-label="{{ row.label }} liste" name="list_{{ row.key }}" {% if row.listed %}checked{% endif %}></td></tr>
+{% endfor %}</tbody></table></div>
+<button name="action" value="save">Firma düzenini kaydet</button>
+</form></section>
+<section><details><summary>Sürüm geçmişi ve ilk ayarlara dönüş</summary>
+<p>Son 10 kayıt gösterilir. Geri yükleme yeni bir sürüm oluşturur. Sonradan eklenen alanlar arşivlenir.</p>
+{% for rev in history %}<form class="tools" method="post">{% include 'revision_inputs.html' %}
+<input type="hidden" name="revision" value="{{ rev.pk }}">#{{ rev.pk }} · {{ rev.created|date:"d.m.Y H:i" }} · {{ rev.actor }} · {{ rev.columns|length }} alan
+{% if forloop.first %}Etkin{% else %}<button name="action" value="restore">Geri yükle</button>{% endif %}</form>{% endfor %}
+<form method="post">{% include 'revision_inputs.html' %}<button name="action" value="defaults">İlk ayarlara dön</button></form>
+</details></section>
+<script src="{% static 'columns.js' %}" defer></script>
+{% endblock %}

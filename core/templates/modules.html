@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+{% if modules.sales %}<p><a href="{% url 'order_columns' company.pk %}">Sipariş alanlarını yönet →</a></p>{% endif %}
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+<div class="layout">
+<aside><h2>{{ company.name }}</h2>
+<p>{{ modules|length }} / {{ rows|length }} etkin</p>
+<p>Kapatılan modülün kayıtları saklanır. Yeniden açtığınızda kaldığınız yerden devam edebilirsiniz.</p>
+<small>Teknik alanlar satış ve planlamada görünür. Stok ayırmak için stok, kalıp seçmek için kalıphane açık olmalıdır.</small></aside>
+<article><section><form method="post">{% csrf_token %}{{ form.version }}
+{{ form.non_field_errors }}{{ form.version.errors }}{{ form.selected.errors }}
+{% for choice, module in rows %}
+<label class="module-option">{{ choice.tag }}<span><b>{{ module.label }}</b><small>{{ module.description }}</small></span></label>
+{% endfor %}
+<button>Değişiklikleri kaydet</button>
+</form></section>
+<section><h2>Son değişiklikler</h2>
+{% for change in changes %}<p><b>{{ change.actor|default:"Eski kullanıcı" }}</b> · {{ change.created|date:"d.m.Y H:i" }}<br>{{ change.labels|join:" / " }}</p>
+{% empty %}<p>Henüz değişiklik yok.</p>{% endfor %}
+</section></article>
+</div>
+{% endblock %}

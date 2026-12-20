@@ -1,1 +1,42 @@
-{% extends 'base.html' %}{% block content %}<section><h2>Malzeme talepleri</h2>{% for req in requests %}<div class="requirement"><h3>#{{ req.requirement.order.number }} · {{ req.requirement.material }}</h3><p>{{ req.quantity }} {{ req.requirement.material.get_unit_display }} · İhtiyaç {{ req.deadline|date:'d.m.Y' }} · {{ req.get_status_display }}</p><a href="{% url 'plan_order' company.pk req.requirement.order_id %}">Sipariş planı</a>{% if req.status == 'requested' %}<form class="inline-form" method="post" action="{% url 'purchase_action' company.pk req.pk %}">{% csrf_token %}<label>Tedarikçi<input name="supplier" maxlength="150" required></label><button>Sipariş verildi olarak kaydet</button></form>{% else %}<p>Tedarikçi: {{ req.supplier }}</p>{% endif %}</div>{% empty %}<p>Satın alma talebi yok.</p>{% endfor %}</section><section><h2>Dış operasyon / hizmet ihtiyaçları</h2>{% for op in external %}<p><a href="{% url 'plan_order' company.pk op.order_id %}">#{{ op.order.number }}</a> · {{ op.name }} · {{ op.responsible }} · {{ op.deadline|date:'d.m.Y' }} · {% if op.completed %}Tamamlandı{% else %}Bekliyor{% endif %}</p>{% empty %}<p>Dış hizmet ihtiyacı yok.</p>{% endfor %}</section><p>Bu ilk aşama talep ve tedarikçi takibini kapsar. Teklif karşılaştırma, finans onayı ve kalite kontrollü mal kabul sonraki aşamalardır.</p>{% endblock %}
+{% extends 'base.html' %}
+{% block content %}
+{% for message in messages %}<p role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>{% endfor %}
+<div class="tools">
+<a href="{% url 'purchase_personal' company.pk %}">Sütunlarım</a>
+<a href="{% querystring export='csv' page=None %}">Talepleri CSV indir ↓</a>
+{% if modules.receiving %}<a href="{% url 'receiving' company.pk %}">Mal kabul ve giriş kalite →</a>{% endif %}
+</div>
+<section>
+<form class="tools">{{ filters.as_div }}<button>Filtrele</button><a href="{{ request.path }}">Temizle</a></form>
+<small>Filtreler malzeme taleplerine uygulanır. Gecikme, ihtiyaç tarihi geçen ve teslim bekleyen talepleri gösterir.</small>
+</section>
+<section>
+<h2>Malzeme talepleri</h2>
+<p class="eyebrow">{{ page.paginator.count }} talep · {% if personal %}Kişisel görünüm{% else %}Firma görünümü{% endif %}</p>
+<div class="sheet" tabindex="0"><table>
+<thead><tr><th>İşlem</th>{% for c in columns %}<th scope="col">{{ c.label }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for req, cells in rows %}
+<tr><td>
+{% if req.deadline < today and req.open_qty > 0 %}<strong class="delayed">Gecikti</strong>{% endif %}
+{% if modules.planning and req.requirement_id %}<a href="{% url 'plan_order' company.pk req.requirement.order_id %}">Plan</a>{% endif %}
+{% if req.status == 'requested' %}
+<details><summary>Sipariş ver</summary>
+<form method="post" action="{% url 'purchase_action' company.pk req.pk %}">{% csrf_token %}
+<small>{% if req.requirement_id %}#{{ req.requirement.order.number }} · {% else %}Laboratuvar {% endif %}{{ req.material }} · {{ req.quantity }} {{ req.material.get_unit_display }}{% if req.lab_lot %} · Numune lotu {{ req.lab_lot.code }}{% endif %}</small>
+<label>Tedarikçi<input name="supplier" maxlength="150" required></label>
+<button>Sipariş verildi olarak kaydet</button></form></details>
+{% elif modules.receiving %}<a href="{% url 'receiving' company.pk %}#talep-{{ req.pk }}">Teslimler</a>
+{% else %}#{{ req.pk }}{% endif %}
+</td>
+{% for cell in cells %}<td>{{ cell }}</td>{% endfor %}</tr>
+{% empty %}<tr><td colspan="{{ columns|length|add:1 }}">Görüntülenecek malzeme talebi yok.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">← Önceki</a>{% endif %}
+{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Sonraki →</a>{% endif %}
+<p><small>Teslim bekleyen miktar, talepten kabul edilen ve kontroldeki miktarlar düşülerek hesaplanır. Retler yeniden teslim alınabilir.</small></p>
+</section>
+<section><h2>Dış operasyon / hizmet ihtiyaçları</h2>{% for op in external %}<p>{% if modules.planning %}<a href="{% url 'plan_order' company.pk op.order_id %}">#{{ op.order.number }}</a>{% else %}#{{ op.order.number }}{% endif %} · {{ op.name }} · {{ op.responsible }} · {{ op.deadline|date:'d.m.Y' }} · {% if op.completed %}Tamamlandı{% else %}Bekliyor{% endif %}</p>{% empty %}<p>Dış hizmet ihtiyacı yok.</p>{% endfor %}
+{% if external.has_previous %}<a href="{% querystring services=external.previous_page_number %}">← Önceki hizmetler</a>{% endif %}
+{% if external.has_next %}<a href="{% querystring services=external.next_page_number %}">Sonraki hizmetler →</a>{% endif %}
+</section>{% endblock %}

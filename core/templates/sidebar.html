@@ -1,0 +1,21 @@
+{% if company %}
+<aside class="app-sidebar">
+  <div class="sidebar-label">ÇALIŞMA ALANI</div>
+  <a class="side-home {% if request.resolver_match.url_name == 'company_home' %}is-active{% endif %}" href="{% url 'company_home' company.pk %}"><span class="side-icon">⌂</span> Genel bakış</a>
+  <div class="sidebar-label">MODÜLLER</div>
+  {% for key,module in modules.items %}
+    {% if module.route %}
+      <a class="side-link {% if request.resolver_match.url_name == module.route %}is-active{% endif %}" href="{% url module.route company.pk %}">
+        <span class="side-icon">
+        {% if key == 'sales' %}▤{% elif key == 'products' %}◇{% elif key == 'recipes' %}◈{% elif key == 'stock' %}▦{% elif key == 'planning' %}⌁{% elif key == 'purchasing' %}⇄{% elif key == 'receiving' %}⇩{% elif key == 'molds' %}⬡{% elif key == 'jobs' %}▣{% else %}•{% endif %}
+        </span><span>{{ module.label }}</span>
+      </a>
+    {% endif %}
+  {% endfor %}
+  {% if manager %}<div class="sidebar-divider"></div><a class="side-link {% if request.resolver_match.url_name == 'modules' %}is-active{% endif %}" href="{% url 'modules' company.pk %}"><span class="side-icon">⚙</span>Firma modülleri</a>
+  <a class="side-link {% if request.resolver_match.url_name == 'members' or request.resolver_match.url_name == 'member_access' %}is-active{% endif %}" href="{% url 'members' company.pk %}"><span class="side-icon">♙</span>Kullanıcı yetkileri</a>
+  <a class="side-link {% if request.resolver_match.url_name == 'audit_log' %}is-active{% endif %}" href="{% url 'audit_log' company.pk %}"><span class="side-icon">▤</span>İşlem kayıtları</a>{% endif %}
+  {% if user.is_superuser %}<div class="sidebar-divider"></div><a class="side-link" href="{% url 'create_company' %}"><span class="side-icon">＋</span>Firma ekle</a>{% endif %}
+  <div class="sidebar-bottom"><span class="online-dot"></span>Yerel ERP · Güvenli bağlantı</div>
+</aside>
+{% endif %}

@@ -1,15 +1,25 @@
-{% load static %}<!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ title }} · {{ company.name }}</title><link rel="stylesheet" href="{% static 'erp.css' %}"></head>
-<body>{% include 'navigation.html' %}
-<main><p class="eyebrow">{{ company.name }}</p><h1>{{ title }}</h1>
-<section class="module-table"><table>
-{% if production %}
-<thead><tr><th>Sipariş</th><th>Ürün</th><th>İş merkezi</th><th>Durum</th><th>Üretilen / Plan</th></tr></thead>
-<tbody>{% for row in orders %}<tr><td><a href="{% url 'order' company.pk row.pk %}">#{{ row.number }}</a></td><td>{{ row.product.name }}</td><td>{{ row.product.work_center }}</td><td>{% if not row.started %}İş emri bekliyor{% elif row.to_make %}Üretimde{% else %}Üretim tamamlandı{% endif %}</td><td>{{ row.produced }} / {{ row.quantity }}</td></tr>
-{% empty %}<tr><td colspan="5">Üretim siparişi bulunmuyor.</td></tr>{% endfor %}</tbody>
-{% else %}
-<caption>Planlama stokları</caption><thead><tr><th>Malzeme</th><th>Lot</th><th>Serbest stok / birim</th></tr></thead>
-<tbody>{% for lot in material_lots %}<tr><td>{{ lot.material.name }}</td><td>{{ lot.code }}</td><td>{{ lot.available }} {{ lot.material.get_unit_display }}</td></tr>{% empty %}<tr><td colspan="3">Planlama stoğu yok. Ürün ve reçete alanından malzeme ve lot ekleyin.</td></tr>{% endfor %}</tbody></table><h2>Önceki demo stokları</h2><p>Eski tek malzemeli demo akışına aittir; yeni planlama stoğundan ayrıdır.</p><table><thead><tr><th>Malzeme / Ürün</th><th>Lot</th><th>Serbest stok</th></tr></thead>
-<tbody>{% for lot in lots %}<tr><td>{{ lot.item }}</td><td>{{ lot.code }}</td><td>{{ lot.available }}</td></tr>{% empty %}<tr><td colspan="3">Stok lotu bulunmuyor.</td></tr>{% endfor %}</tbody>
-{% endif %}</table></section></main></body></html>
+{% extends 'base.html' %}
+{% block content %}
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+{% if production %}<div class="tools"><a class="primary" href="{% url 'shifts' company.pk %}">Vardiya raporu</a>{% if modules.planning %}<a href="{% url 'capacity' company.pk %}">Kapasite takvimi</a>{% endif %}</div>{% include "issued.html" %}{% endif %}
+{% if not production %}<div class="tools"><a href="{% url "inventory_audit" company.pk %}">Stok uzlaştırma</a><a href="{% url "reservations" company.pk %}">Rezervasyon geçmişi</a></div>{% endif %}
+{% if not production %}<div class="cards"><section><h2>Malzeme kartı</h2><form method="post">{% csrf_token %}{{ material_form.as_p }}<button name="action" value="material">Malzemeyi kaydet</button></form></section><section><h2>Lot / stok ekle</h2><form method="post">{% csrf_token %}{{ lot_form.as_p }}<button name="action" value="lot">Stok ekle</button></form></section></div>{% endif %}
+<section class="module-table">
+<div class="tools"><a href="{% url settings_route company.pk %}">Sütunlarım</a>
+<small>{{ page.paginator.count }} kayıt · {% if personal %}Kişisel görünüm{% else %}Firma görünümü{% endif %}</small></div>
+<div class="sheet"><table>
+<caption>{{ caption }}</caption>
+<thead><tr>{% for column in columns %}<th scope="col">{{ column.label }}</th>{% endfor %}</tr></thead>
+<tbody>{% for pk, cells in rows %}
+<tr>{% for cell in cells %}<td>{% if production and modules.sales and forloop.first %}<a href="{% url 'order' company.pk pk %}">{{ cell }}</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>
+{% empty %}<tr><td colspan="{{ columns|length }}">{% if production %}Üretim siparişi bulunmuyor.{% else %}Planlama stoğu yok. Ürün ve reçete alanından malzeme ve lot ekleyin.{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">← Önceki</a>{% endif %}
+{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Sonraki →</a>{% endif %}
+</section>
+{% if not production %}
+<section class="module-table"><h2>Önceki demo stokları</h2><p>Eski tek malzemeli demo akışına aittir. Yeni planlama stoğundan ayrıdır.</p>
+<table><thead><tr><th>Malzeme / Ürün</th><th>Lot</th><th>Serbest stok</th></tr></thead>
+<tbody>{% for lot in lots %}<tr><td>{{ lot.item }}</td><td>{{ lot.code }}</td><td>{{ lot.available }}</td></tr>{% empty %}<tr><td colspan="3">Stok lotu bulunmuyor.</td></tr>{% endfor %}</tbody></table></section>
+{% endif %}
+{% endblock %}

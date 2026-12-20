@@ -1,10 +1,5 @@
 <dl class="technical-summary">
-<div><dt>Boyut / ebat</dt><dd>{{ order.product_size|default:'Belirtilmedi' }}</dd></div>
-<div><dt>Ürün tipi</dt><dd>{{ order.product_type|default:'Belirtilmedi' }}</dd></div>
-<div><dt>Kalıp numaraları</dt><dd>{{ order.mold_numbers|default:'Belirtilmedi' }}</dd></div>
-<div><dt>Hacim (dm³/adet)</dt><dd>{{ order.volume_per_piece|default_if_none:'Belirtilmedi' }}</dd></div>
-<div><dt>Toplam sipariş hacmi (dm³)</dt><dd>{{ order.total_volume|default_if_none:'Belirtilmedi' }}</dd></div>
-<div><dt>Seri sıra başlangıcı</dt><dd>{{ order.serial_start }}</dd></div>
-<div><dt>Lot numarası</dt><dd>{{ order.lot_number|default:'Belirtilmedi' }}</dd></div>
-<div><dt>Sorumlu personel</dt><dd>{{ order.responsible_person|default:'Belirtilmedi' }}</dd></div>
-</dl><p class="prewrap">{{ order.details }}</p>
+{% for label, value in summary %}
+<div><dt>{{ label }}</dt><dd class="prewrap">{{ value }}</dd></div>
+{% endfor %}
+</dl>

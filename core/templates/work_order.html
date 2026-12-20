@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block content %}
+{% for message in messages %}<p role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>{% endfor %}
+<div class="tools"><a href="{% url 'jobs' company.pk %}">← İş emirleri</a>
+{% if modules.planning %}<a href="{% url 'plan_order' company.pk job.order_id %}">Sipariş planı</a>{% endif %}
+{% if modules.sales %}<a href="{% url 'order' company.pk job.order_id %}">Satış siparişi</a>{% endif %}</div>
+<section>
+<p class="eyebrow">#{{ job.order.number }} · {{ job.order.product.name }}</p>
+<h2>{{ job.status }}</h2>
+<div class="metrics"><div><small>Hedef adet</small><b>{{ job.target }}</b></div>
+<div><small>Üretilen</small><b>{{ job.order.produced }}</b></div>
+<div><small>Planlanan bitiş</small><b>{{ job.deadline|date:'d.m.Y' }}</b></div></div>
+<p>İş merkezi · {{ job.center }}</p><p>Sorumlu · {{ job.responsible }}</p>
+<small>Açan · {{ job.actor }} · {{ job.created|date:'d.m.Y H:i' }}</small>
+{% if job.cancelled_at %}<p>İptal · {{ job.cancelled_by }} · {{ job.cancelled_at|date:'d.m.Y H:i' }} · {{ job.reason }}</p>
+{% elif manager and modules.planning and not job.order.started %}
+<details><summary>İş emrini iptal et</summary>
+<form method="post" action="{% url 'cancel_work_order' company.pk job.pk %}">{% csrf_token %}
+<p>Plan düzenlemeye açılır. Malzeme rezervasyonları korunur.</p>
+<label>İptal gerekçesi<input name="reason" required maxlength="250"></label>
+<button>İptali kaydet</button></form>
+</details>{% endif %}
+</section>
+{% if not job.cancelled_at %}{% if modules.planning %}{% include 'slot_form.html' %}{% endif %}{% include 'shift_history.html' %}{% endif %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="tools"><a href="{% url 'stock' company.pk %}">← Stok</a><a href="{% url 'inventory_audit' company.pk %}">Stok uzlaştırma</a></div>
+<section>
+<form class="tools"><label>Lot, sipariş veya malzeme<input name="q" value="{{ term }}" maxlength="100"></label>
+<label>Durum<select name="state"><option value="">Tümü</option>
+<option value="active" {% if request.GET.state == 'active' %}selected{% endif %}>Ayrıldı</option>
+<option value="used" {% if request.GET.state == 'used' %}selected{% endif %}>Tüketim var</option>
+<option value="released" {% if request.GET.state == 'released' %}selected{% endif %}>Geri alındı</option></select></label>
+<button>Filtrele</button><a href="{{ request.path }}">Temizle</a></form>
+<p class="eyebrow">{{ page.paginator.count }} rezervasyon</p>
+{% for a in page %}
+<div class="requirement">
+<h3>#{{ a.requirement.order.number }} · {{ a.lot.material }} · {{ a.quantity }} {{ a.lot.material.get_unit_display }}</h3>
+<p>{{ a.created|date:"d.m.Y H:i" }} · Lot {{ a.lot.code }} · {% if a.receipt %}Mal kabul{% if modules.receiving %} · {{ a.receipt.reference }}{% endif %}{% else %}Stoktan ayrıldı{% endif %}</p>
+{% if a.release %}<p>Geri alındı · {{ a.release.created|date:"d.m.Y H:i" }} · {{ a.release.actor }} · {{ a.release.reason }}</p>{% else %}<b class="status">Kalan {{ a.remaining }} · Tüketilen {{ a.consumed }}</b>{% endif %}
+{% if modules.planning %}<a href="{% url 'plan_order' company.pk a.requirement.order_id %}">Planı aç</a>{% endif %}
+</div>{% empty %}<p>Rezervasyon bulunamadı.</p>{% endfor %}
+{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">← Önceki</a>{% endif %}
+{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Sonraki →</a>{% endif %}
+</section>{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="layout">
+<aside>Firma oluşturulduktan sonra modülleri tek tek değiştirebilirsiniz. Kullanıcılar bölümünden firma üyeliği tanımlayın.</aside>
+<section><form method="post">{% csrf_token %}{{ form.as_p }}
+<p>Ticaret şablonunda satış, ürün, stok ve satın alma açıktır. Üretim şablonunda ayrıca teknik alanlar, planlama ve iş emirleri bulunur. Kalıplı üretim kalıphaneyi de açar.</p>
+<button>Oluştur ve modülleri düzenle</button></form></section>
+</div>
+{% endblock %}

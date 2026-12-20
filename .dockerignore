@@ -5,3 +5,9 @@ __pycache__/
 media/
 tmp/
 .git/
+
+.env
+.env.*
+backups/
+staticfiles/
+qa/

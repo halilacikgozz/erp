@@ -1,9 +1,13 @@
-<header><strong>ERP <span>/ Operasyon</span></strong><nav>{% for firm in companies %}<a {% if firm == company %}aria-current="page"{% endif %} href="{% url 'workspace' firm.pk %}">{{ firm.name }}</a>{% endfor %}</nav></header>
-<nav class="modules" aria-label="Modüller">
-<a href="{% url 'workspace' company.pk %}">Satış ve pazarlama</a>
-<a href="{% url 'catalog' company.pk %}">Ürün ve reçete</a>
-<a href="{% url 'purchasing' company.pk %}">Satın alma</a>
-{% if company.manufacturing %}<a href="{% url 'planning' company.pk %}">Üretim planlama</a><a href="{% url 'moldshop' company.pk %}">Kalıphane</a>{% endif %}
-<a href="{% url 'stock' company.pk %}">Stok</a>
-{% if company.manufacturing %}<a href="{% url 'jobs' company.pk %}">İş emirleri</a>{% endif %}
-</nav>
+<header class="topbar">
+  <a class="brand" href="{% if company %}{% url 'company_home' company.pk %}{% else %}{% url 'index' %}{% endif %}">
+    <span class="brand-mark">O</span><span>ÖZDEKAN <small>ERP PLATFORM</small></span>
+  </a>
+  {% if company %}<div class="company-chip"><small>ÇALIŞMA ALANI</small><b>{{ company.name }}</b></div>{% endif %}
+  <div class="top-actions">
+    {% if user.is_superuser %}<a class="admin-link" href="{% url 'admin:index' %}">Yönetim</a>{% endif %}
+    {% if user.is_authenticated %}
+    <span class="user-chip"><span class="avatar">{{ user.username|slice:":1"|upper }}</span>{{ user.username }}</span>
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet-button">Çıkış</button></form>
+    {% endif %}
+  </div>
+</header>

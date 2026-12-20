@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% load static %}
+{% block content %}
+<p><a href="{% url back company.pk %}">← {{ label }}</a></p>
+<section><h2>{{ user.username }} · Liste düzeni</h2>
+<p>Görmek istediğiniz sütunları işaretleyin ve oklarla sıralayın. {% if back == 'shifts' %}İlk sütun vardiyayı açar.{% elif back != 'stock' and back != 'purchasing' and modules.sales %}İlk sütun siparişi açar.{% endif %} Bu seçim yalnızca bu firmadaki hesabınız için saklanır.</p>
+<form method="post">{% csrf_token %}
+<div class="sheet"><table><tbody>
+{% for row in rows %}<tr><td>{% include 'move_buttons.html' %}</td><td><label><input type="checkbox" name="column" value="{{ row.key }}" {% if row in chosen %}checked{% endif %}> {{ row.label }}</label></td></tr>{% endfor %}
+</tbody></table></div>
+<button>Görünümü kaydet</button> <button name="action" value="reset">Firma düzenine dön</button>
+</form></section>
+<script src="{% static 'columns.js' %}" defer></script>
+{% endblock %}

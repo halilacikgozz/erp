@@ -1,0 +1,84 @@
+<section>
+<h2>Üretim ve sevkiyat</h2>
+<div class="metrics">
+<div><small>Üretilecek</small><b>{{ job.order.to_make }}</b></div>
+<div><small>Kalite bekleyen</small><b>{{ job.order.pending }}</b></div>
+<div><small>Onaylanan</small><b>{{ job.order.approved }}</b></div>
+<div><small>Sevk edilen</small><b>{{ job.order.shipped }}</b></div>
+</div>
+{% if shift_form %}
+<h3>Vardiya bildirimi</h3>
+<form method="post" action="{% url 'shift_record' company.pk job.pk %}" id="shift-form">
+{% csrf_token %}{{ shift_form.token }}{{ shift_form.token.errors }}{{ shift_form.non_field_errors }}
+<div class="form-grid">
+{% for field in shift_form.visible_fields %}
+{% if forloop.counter <= 5 %}<div>{{ field.as_field_group }}</div>{% endif %}
+{% endfor %}
+</div>
+<p>Tüketim, bildirilen adede göre ayrılan lotlardan rezervasyon sırasıyla düşer. Ek fire varsa serbest stoktan karşılanır.</p>
+{% for req, scrap, lot, reason in shift_form.losses %}
+<div class="requirement">
+<b>{{ req.material }}</b> · Kalan rezervasyon {{ req.held }} {{ req.material.get_unit_display }}
+<details {% if scrap.errors or lot.errors or reason.errors or scrap.value %}open{% endif %}>
+<summary>Ek fire kaydet</summary>
+<div class="inputs">{{ scrap.as_field_group }}{{ lot.as_field_group }}{{ reason.as_field_group }}</div>
+</details>
+</div>
+{% endfor %}
+<button>Vardiyayı kaydet</button>
+</form>
+{% elif job.order.to_make %}<p>Vardiya kaydı için stok modülü ve vardiya bildirim yetkisi gerekir.</p>{% endif %}
+</section>
+{% for shift in shifts %}
+<section id="vardiya-{{ shift.pk }}">
+<p class="eyebrow">{{ shift.day|date:"d.m.Y" }} · {{ shift.period }} · {{ shift.minutes }} dakika</p>
+<h2>{{ shift.worker }} · {{ shift.quantity }} adet</h2>
+<small>Kaydeden {{ shift.actor }} · {{ shift.created|date:'d.m.Y H:i' }}</small>
+<p>Kontrolde {{ shift.pending }} · Sevke hazır {{ shift.ready }} · Sevk edildi {{ shift.shipped }}</p>
+{% if modules.stock %}
+<details><summary>Tüketim ve fire</summary>
+{% for usage in shift.uses.all %}
+<p>{{ usage.lot.material }} · Lot {{ usage.lot.code }} · {% if usage.scrap %}Fire{% else %}Tüketim{% endif %} {{ usage.quantity }} {{ usage.lot.material.get_unit_display }} {% if usage.scrap %}· {{ usage.reason }}{% endif %}</p>
+{% empty %}<p>Bu bildirime yansıyan tüketim yok.</p>{% endfor %}
+</details>
+{% endif %}
+{% for event in shift.events.all %}
+{% if event.kind == 'ship' %}<div class="shipment-event"><p>{% endif %}{{ event.get_kind_display }} · {{ event.quantity }} adet · {{ event.reference }} · {{ event.actor }} · {{ event.created|date:"d.m.Y H:i" }}{% if event.kind == 'ship' %}</p>
+{% for correction in corrections %}{% if correction.shift_event_id == event.pk %}<p>Geri alındı · {{ correction.quantity }} · {{ correction.reason }} · {{ correction.actor }}</p>{% endif %}{% endfor %}
+{% endif %}
+{% if event.kind == 'ship' and event.quantity and request.dispatcher %}
+<details><summary>Bu sevki kısmen veya tamamen geri al</summary>
+<form method="post" action="{% url 'reverse_shipment' company.pk job.pk shift.pk %}">{% csrf_token %}
+<input type="hidden" name="event" value="{{ event.pk }}"><input type="hidden" name="token" value="{{ event.reverse_token }}">
+<label>Geri alınan adet<input name="quantity" type="number" min="1" max="{{ event.quantity }}" required></label>
+<label>Gerekçe<input name="reason" minlength="3" maxlength="250" required></label>
+<button>Sevk düzeltmesini kaydet</button></form></details>{% endif %}
+{% if event.kind == 'ship' %}</div>{% endif %}
+{% endfor %}
+{% if shift.pending and request.final_inspector %}
+<form class="tools approve" method="post" action="{% url 'shift_approve' company.pk job.pk shift.pk %}">
+{% csrf_token %}<input type="hidden" name="token" value="{{ shift.approval_token }}">
+<label>Onay adedi<input name="quantity" type="number" min="1" max="{{ shift.pending }}" required></label>
+<label>Kontrol belgesi / satırı<input name="reference" maxlength="100" required></label>
+<button>Kalite onayı ver</button></form>
+{% endif %}
+{% if shift.approved and request.final_inspector and job.order.to_make %}
+<details><summary>Kalite reddi ve yeniden üretim</summary>
+<form method="post" action="{% url 'reject_output' company.pk job.pk shift.pk %}">{% csrf_token %}
+<input type="hidden" name="token" value="{{ shift.rejection_token }}">
+<label>Reddedilen onaylı adet<input name="quantity" type="number" min="1" max="{{ shift.approved }}" required></label>
+<label>Ret nedeni<input name="reason" maxlength="250" minlength="3" required></label>
+<button>Reddet ve yeniden üretim aç</button></form></details>{% endif %}
+{% if shift.ready and request.dispatcher and modules.sales and modules.stock %}
+<form class="tools ship" method="post" action="{% url 'shift_ship' company.pk job.pk shift.pk %}">
+{% csrf_token %}<input type="hidden" name="token" value="{{ shift.shipping_token }}">
+<label>Sevk adedi<input name="quantity" type="number" min="1" max="{{ shift.ready }}" required></label>
+<label>Sevk belgesi / satırı<input name="reference" maxlength="100" required></label>
+<button>Sevki kaydet</button></form>
+{% endif %}
+</section>
+{% endfor %}
+
+{% if corrections %}<section><h3>Üretim düzeltme geçmişi</h3>
+{% for c in corrections %}<p>{{ c.get_kind_display }} · {{ c.quantity }} · {{ c.reason }} · {{ c.actor }} · {{ c.created|date:"d.m.Y H:i" }}</p>{% endfor %}
+</section>{% endif %}

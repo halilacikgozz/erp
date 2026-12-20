@@ -5,65 +5,107 @@ from django.db import transaction, IntegrityError
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
-from . import forms
-from .models import (Company, Product, Material, MaterialLot, RecipeLine, Order, OrderAttachment,
-                     MaterialRequirement, PurchaseRequest, Mold, MoldRequirement, PlannedOperation)
-from .planning import send_to_planning, reserve, request_purchase, positive
-
-
-def context(cid):
-    return {"company": get_object_or_404(Company, pk=cid), "companies": Company.objects.all()}
+from . import forms, work_orders
+from .order_schema import OrderSchema
+from .models import (Product, Material, MaterialLot, RecipeLine, OrderRecipeLine, Order, OrderAttachment,
+                     MaterialRequirement, Recipe, Mold, MoldRequirement, PlannedOperation)
+from .planning import send_to_planning, reserve, request_purchase, positive, release_reservation
 
 
 def catalog(request, cid):
-    ctx = context(cid)
-    form_types = {"product": forms.ProductForm, "material": forms.MaterialForm,
-                  "lot": forms.MaterialLotForm, "recipe": forms.RecipeForm, "mold": forms.MoldForm}
+    return _catalog(request, cid, "products")
+
+
+def recipes(request, cid):
+    return _catalog(request, cid, "recipes")
+
+
+def _catalog(request, cid, area):
+    ctx = {}
+    product_area = area == "products"
+    form_types = ({"product": forms.ProductForm} if product_area else {
+        "recipe_card": forms.RecipeCardForm, "component": forms.RecipeComponentForm})
+    if product_area and "molds" in request.modules:
+        form_types["mold"] = forms.MoldForm
+    if not product_area and "products" in request.modules:
+        form_types["product_recipe"] = forms.ProductRecipeForm
     bound = {}
     if request.method == "POST":
         action = request.POST.get("action")
+        if not product_area and action == "recipe_state":
+            from django.contrib import messages
+            from django.core.exceptions import PermissionDenied
+            if not request.manager:
+                raise PermissionDenied
+            recipe = get_object_or_404(Recipe.objects.select_for_update(), pk=request.POST.get("recipe"),
+                                       company_id=cid)
+            request.audit_target = recipe
+            state = request.POST.get("state")
+            if state not in ("active", "retired"):
+                messages.error(request, "Reçete durumu geçersiz.")
+                return redirect("recipes", cid=cid)
+            if state == "active" and not recipe.components.exists():
+                messages.error(request, "Yürürlüğe almak için reçeteye en az bir bileşen ekleyin.")
+            else:
+                recipe.state = state
+                recipe.save(update_fields=["state"])
+                messages.success(request, "Reçete durumu güncellendi.")
+            return redirect("recipes", cid=cid)
         if action not in form_types:
             raise Http404
-        form = form_types[action](request.POST)
-        if "product" in form.fields:
-            form.fields["product"].queryset = Product.objects.filter(company_id=cid)
+        form = form_types[action](request.POST, company=request.company) if action in (
+            "recipe_card", "component", "product_recipe") else form_types[action](request.POST)
         if "material" in form.fields:
             form.fields["material"].queryset = Material.objects.filter(company_id=cid)
         if form.is_valid():
             obj = form.save(commit=False)
-            if action in ("product", "material", "mold"):
+            if action in ("product", "mold", "recipe_card"):
                 obj.company_id = cid
             try:
                 with transaction.atomic():
                     obj.save()
-                return redirect("catalog", cid=cid)
+                request.audit_target = obj
+                request.audit_completed = True
+                return redirect("catalog" if product_area else "recipes", cid=cid)
             except IntegrityError:
                 form.add_error(None, "Bu kod zaten kullanılıyor. Farklı bir kod girin.")
         bound[action] = form
     for key, cls in form_types.items():
-        form = bound.get(key, cls())
-        if "product" in form.fields:
-            form.fields["product"].queryset = Product.objects.filter(company_id=cid)
+        form = bound.get(key)
+        if form is None:
+            form = cls(company=request.company) if key in ("recipe_card", "component", "product_recipe") else cls()
         if "material" in form.fields:
             form.fields["material"].queryset = Material.objects.filter(company_id=cid)
         ctx[key + "_form"] = form
-    ctx.update(products=Product.objects.filter(company_id=cid).prefetch_related("recipe_lines__material"),
-               materials=Material.objects.filter(company_id=cid).prefetch_related("lots"),
-               molds=Mold.objects.filter(company_id=cid), title="Ürün, reçete ve kaynaklar")
-    return render(request, "catalog.html", ctx)
+    if product_area:
+        ctx.update(products=Product.objects.filter(company_id=cid).prefetch_related(
+                       "recipe_links__recipe"), molds=Mold.objects.filter(company_id=cid),
+                   title="Ürünler")
+        return render(request, "products.html", ctx)
+    ctx.update(recipes=Recipe.objects.filter(company_id=cid).prefetch_related(
+                   "components__material", "product_links__product"), title="Reçeteler")
+    return render(request, "recipes.html", ctx)
 
 
 def planning(request, cid, oid=None, error="", bound=None):
-    ctx = context(cid)
-    get_object_or_404(Company, pk=cid, manufacturing=True)
+    ctx = {}
     orders = Order.objects.filter(company_id=cid, stage="planning").select_related("product").order_by("due", "pk")
     order = get_object_or_404(orders, pk=oid) if oid else orders.first()
     mold_form = bound if isinstance(bound, forms.MoldRequirementForm) else forms.MoldRequirementForm()
     mold_form.fields["mold"].queryset = Mold.objects.filter(company_id=cid)
-    requirements = list(order.requirements.select_related("material").prefetch_related("allocations__lot")) if order else []
+    requirements = list(order.requirements.filter(material__company_id=cid).select_related(
+        "material", "purchase").prefetch_related("allocations__lot", "allocations__release__actor", "material__lots")) if order else []
     for req in requirements:
-        req.available_lots = req.material.lots.filter(available__gt=0)
-    ctx.update(title="Üretim planlama", orders=orders, order=order, error=error, requirements=requirements,
+        req.available_lots = [lot for lot in req.material.lots.all() if lot.available > 0]
+    if order:
+        ctx["active_job"] = order.work_orders.filter(cancelled_at=None).first()
+        if "jobs" in request.modules and not ctx["active_job"]:
+            ctx["problems"] = work_orders.readiness(order, requirements)
+            ctx["open_operations"] = order.operations.filter(completed=False).count()
+            ctx["job_form"] = bound if isinstance(bound, work_orders.IssueForm) else work_orders.IssueForm(
+                initial={"center": order.product.work_center, "deadline": order.due})
+    ctx.update(summary=OrderSchema(request.company, request.modules).summary(order) if order else [],
+               title="Üretim planlama", orders=orders, order=order, error=error, requirements=requirements,
                mold_form=mold_form, operation_form=bound if isinstance(bound, forms.OperationForm) else forms.OperationForm(),
                materials=Material.objects.filter(company_id=cid))
     return render(request, "planning.html", ctx)
@@ -73,7 +115,7 @@ def planning(request, cid, oid=None, error="", bound=None):
 def submit(request, cid, oid):
     from .views import workspace
     try:
-        send_to_planning(cid, oid)
+        send_to_planning(cid, oid, modules=request.modules)
     except ValueError as exc:
         return workspace(request, cid, oid, str(exc))
     return redirect("plan_order", cid=cid, oid=oid)
@@ -90,10 +132,13 @@ def order_details(request, cid, oid):
         allowed = {".pdf", ".png", ".jpg", ".jpeg", ".xlsx", ".docx", ".dwg", ".dxf", ".step", ".stp", ".zip"}
         if any(f.size > 20 * 1024 * 1024 or Path(f.name).suffix.lower() not in allowed for f in files):
             return workspace(request, cid, oid, "Dosya başına sınır 20 MB. PDF, resim, Office, CAD ve ZIP dosyaları eklenebilir.")
-        form = forms.OrderTechnicalForm(request.POST, instance=order)
+        form = forms.OrderTechnicalForm(request.POST, instance=order, company=request.company,
+                                        modules=request.modules)
         if not form.is_valid():
+            request.audit_rejected = True
             return workspace(request, cid, oid, "Teknik bilgi alanlarını kontrol edin.", technical_form=form)
         form.save()
+        request.audit_completed = True
         for f in files:
             name = Path(f.name).name
             attachment = OrderAttachment(order=order, name=name)
@@ -116,8 +161,28 @@ def plan_action(request, cid, oid):
         with transaction.atomic():
             order = get_object_or_404(Order.objects.select_for_update(), company_id=cid, pk=oid, stage="planning")
             action = request.POST.get("action")
+            needed = {"issue": "jobs", "reserve": "stock", "release": "stock", "purchase": "purchasing", "mold": "molds"}.get(action)
+            if needed and needed not in request.modules:
+                raise Http404
+            if action == "reserve" and not request.stock_manager:
+                from django.core.exceptions import PermissionDenied
+                raise PermissionDenied
+            if action != "complete_operation" and order.work_orders.filter(cancelled_at=None).exists():
+                raise ValueError("Açık iş emri varken plan değiştirilemez.")
+            if action == "issue":
+                if not {"stock", "jobs"}.issubset(request.modules):
+                    raise Http404
+                result = work_orders.issue(request, order)
+                if isinstance(result, work_orders.IssueForm):
+                    return planning(request, cid, oid, bound=result)
+                request.audit_target = result
+                request.audit_completed = True
+                return redirect("work_order", cid=cid, jid=result.pk)
             if action == "reserve":
                 reserve(cid, oid, request.POST.get("requirement"), request.POST.get("lot"), request.POST.get("quantity"))
+            elif action == "release":
+                release_reservation(cid, oid, request.POST.get("allocation"), request.user,
+                                    request.POST.get("reason", ""))
             elif action == "purchase":
                 request_purchase(cid, oid, request.POST.get("requirement"), date.fromisoformat(request.POST.get("deadline", "")))
             elif action == "requirement":
@@ -143,34 +208,14 @@ def plan_action(request, cid, oid):
             else:
                 raise ValueError("Geçersiz işlem.")
     except (ValueError, IntegrityError) as exc:
+        request.audit_rejected = True
         return planning(request, cid, oid, str(exc) if isinstance(exc, ValueError) else "Kayıt yapılamadı. Alanları kontrol edin.", bound)
+    request.audit_completed = True
     return redirect("plan_order", cid=cid, oid=oid)
 
 
-def purchasing(request, cid, error=""):
-    ctx = context(cid)
-    ctx.update(title="Satın alma", error=error,
-               requests=PurchaseRequest.objects.filter(requirement__order__company_id=cid).select_related("requirement__order", "requirement__material"),
-               external=PlannedOperation.objects.filter(order__company_id=cid, kind="external").select_related("order"))
-    return render(request, "purchasing.html", ctx)
-
-
-@require_POST
-def purchase_action(request, cid, pid):
-    with transaction.atomic():
-        purchase = get_object_or_404(PurchaseRequest.objects.select_for_update(), pk=pid, requirement__order__company_id=cid)
-        supplier = request.POST.get("supplier", "").strip()
-        if not supplier or len(supplier) > 150:
-            return purchasing(request, cid, "Tedarikçi adı girin (en fazla 150 karakter).")
-        if purchase.status == "requested":
-            purchase.supplier = supplier
-            purchase.status = "ordered"
-            purchase.save(update_fields=["supplier", "status"])
-    return redirect("purchasing", cid=cid)
-
-
 def moldshop(request, cid, error=""):
-    ctx = context(cid)
+    ctx = {}
     ctx.update(title="Kalıphane", error=error,
                requests=MoldRequirement.objects.filter(order__company_id=cid).select_related("order", "mold"))
     return render(request, "moldshop.html", ctx)
@@ -189,5 +234,8 @@ def mold_action(request, cid, mid):
                 req.status = "ready"
                 req.save(update_fields=["mold", "status"])
     except (IntegrityError, ValueError) as exc:
+        request.audit_rejected = True
         return moldshop(request, cid, str(exc) if isinstance(exc, ValueError) else "Kalıp kodu zaten kullanılıyor; yeni kalıp için farklı bir kod girin.")
+    request.audit_target = req
+    request.audit_completed = True
     return redirect("moldshop", cid=cid)

@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% block content %}
+<p><a href="{% url 'members' company.pk %}">← Kullanıcı listesine dön</a></p>
+<section><h2>{{ member.user.get_username }}</h2><form method="post">{% csrf_token %}{{ form.non_field_errors }}{{ form.version }}{{ form.version.errors }}<fieldset><legend>Modül erişimi</legend>{{ form.enabled_modules.errors }}{{ form.enabled_modules }}</fieldset><fieldset><legend>İşlem rolleri</legend>{% for field in form %}{% if field.name != 'version' and field.name != 'enabled_modules' %}<label class="module-option">{{ field }}<span><b>{{ field.label }}</b>{{ field.errors }}</span></label>{% endif %}{% endfor %}</fieldset><button>Yetkileri kaydet</button></form></section>
+{% endblock %}

@@ -5,7 +5,13 @@ from django.urls import reverse
 from .models import Order
 
 
-class DemoFlowTests(TestCase):
+class AuthenticatedCase(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create(username="tester", is_superuser=True))
+
+
+class DemoFlowTests(AuthenticatedCase):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_demo")
@@ -39,12 +45,12 @@ from decimal import Decimal
 from tempfile import TemporaryDirectory
 from django.test import override_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from .models import (Company, Product, Material, MaterialLot, RecipeLine, MaterialRequirement,
+from .models import (AuditEvent, Company, Product, Material, MaterialLot, Recipe, RecipeLine, MaterialRequirement,
                      PurchaseRequest, Mold, MoldRequirement, PlannedOperation, OrderAttachment)
 from .planning import send_to_planning, reserve, request_purchase
 
 
-class PlanningFlowTests(TestCase):
+class PlanningFlowTests(AuthenticatedCase):
     @classmethod
     def setUpTestData(cls):
         cls.company = Company.objects.create(name="Fabrika", manufacturing=True)
@@ -173,9 +179,11 @@ class PlanningFlowTests(TestCase):
         lot = MaterialLot.objects.create(material=material, code="X", available=100)
         url = self.url("plan_action", self.order.pk)
         self.assertEqual(self.client.post(url, {"action": "reserve", "requirement": req.pk, "lot": lot.pk, "quantity": 1}).status_code, 404)
-        response = self.client.post(self.url("catalog"), {"action": "recipe", "product": self.product.pk, "material": material.pk, "quantity": 1})
+        recipe = Recipe.objects.create(company=self.company, code="DRAFT", name="Taslak")
+        response = self.client.post(self.url("recipes"), {"action": "component", "recipe": recipe.pk,
+            "material": material.pk, "quantity": 1, "scrap_percent": 0})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.product.recipe_lines.count(), 2)
+        self.assertFalse(recipe.components.exists())
         mold = Mold.objects.create(company=self.other, code="Y", name="Başka")
         response = self.client.post(url, {"action": "mold", "mold": mold.pk, "description": "X", "deadline": "2026-12-20"})
         self.assertEqual(response.status_code, 200)
@@ -191,7 +199,7 @@ class PlanningFlowTests(TestCase):
 
     def test_all_pages_render_and_legacy_workflow_is_blocked(self):
         self.send()
-        for name, extra in [("catalog", []), ("workspace", []), ("order", [self.order.pk]),
+        for name, extra in [("catalog", []), ("recipes", []), ("workspace", []), ("order", [self.order.pk]),
                             ("planning", []), ("plan_order", [self.order.pk]), ("purchasing", []), ("moldshop", [])]:
             response = self.client.get(self.url(name, *extra))
             self.assertEqual(response.status_code, 200)
@@ -211,10 +219,13 @@ class PlanningFlowTests(TestCase):
         response = self.client.post(self.url("create"), {"product": self.product.pk, "number": "Yeni", "customer": "A", "quantity": 3, "due": "2026-12-30"})
         self.assertEqual(response.status_code, 302)
         order = Order.objects.get(number="Yeni")
+        event = AuditEvent.objects.get(route="create", object_id=str(order.pk))
+        self.assertEqual((event.action, event.actor.get_username(), event.outcome),
+                         ("Sipariş oluşturma", "tester", "completed"))
         self.assertContains(self.client.get(self.url("order", order.pk)), "Üretim planlamaya gönder")
 
 
-class OrderTechnicalFieldsTests(TestCase):
+class OrderTechnicalFieldsTests(AuthenticatedCase):
     @classmethod
     def setUpTestData(cls):
         cls.company = Company.objects.create(name="Teknik Fabrika", manufacturing=True)
@@ -298,3 +309,65 @@ class OrderTechnicalFieldsTests(TestCase):
         order.refresh_from_db()
         self.assertEqual(order.product_size, self.payload["product_size"])
         self.assertEqual(order.volume_per_piece, Decimal("9.220"))
+
+class OrderRecipeTests(PlanningFlowTests):
+    def test_order_recipe_overrides_product_recipe_snapshot(self):
+        from .models import OrderRecipeLine
+        OrderRecipeLine.objects.create(order=self.order, material=self.rubber, quantity=Decimal("2.375"))
+        send_to_planning(self.company.pk, self.order.pk)
+        self.assertEqual(self.order.requirements.count(), 1)
+        self.assertEqual(self.order.requirements.get().material, self.rubber)
+        self.assertEqual(self.order.requirements.get().quantity, Decimal("19.000"))
+
+    def test_order_screen_shows_default_and_custom_recipe_controls(self):
+        from django.contrib.auth.models import User
+        from .models import Membership, OrderRecipeLine
+        actor = User.objects.create_user("recipe_screen")
+        Membership.objects.create(company=self.company, user=actor, manager=True)
+        self.client.force_login(actor)
+        url = self.url("order", self.order.pk)
+        self.assertContains(self.client.get(url), "Ürün varsayılan reçetesi kullanılır")
+        OrderRecipeLine.objects.create(order=self.order, material=self.rubber, quantity=2)
+        self.assertContains(self.client.get(url), "Bu sipariş kendi reçetesini kullanır")
+        self.assertContains(self.client.get(url), "Sipariş reçetesini kaydet")
+
+    def test_product_default_used_without_order_override(self):
+        send_to_planning(self.company.pk, self.order.pk)
+        self.assertEqual(self.order.requirements.count(), 2)
+        self.assertEqual(self.order.requirements.get(material=self.metal).quantity, 64)
+
+    def test_manager_can_set_custom_recipe_and_reset_default(self):
+        from django.contrib.auth.models import User
+        from .models import Membership, OrderRecipeLine, RecipeComponent
+        actor = User.objects.create_user("recipe_admin")
+        Membership.objects.create(company=self.company, user=actor, manager=True)
+        self.client.force_login(actor)
+        url = self.url("order_recipe", self.order.pk)
+        response = self.client.post(url, {"action": "save",
+            "material": [self.rubber.pk], "quantity": ["2.375"]})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(OrderRecipeLine.objects.filter(order=self.order).count(), 1)
+        self.order.refresh_from_db()
+        custom = self.order.selected_recipe
+        self.assertEqual(custom.code, f"ORD-{self.order.pk:06d}")
+        self.assertEqual(custom.components.get().quantity, Decimal("2.375"))
+        self.assertEqual(self.client.post(self.url("submit_planning", self.order.pk)).status_code, 302)
+        self.assertEqual(self.order.requirements.get().quantity, Decimal("19.000"))
+        self.assertEqual(RecipeComponent.objects.filter(recipe=custom).count(), 1)
+
+    def test_reject_foreign_duplicate_invalid_and_locked_custom_recipe(self):
+        from django.contrib.auth.models import User
+        from .models import Membership, OrderRecipeLine
+        actor = User.objects.create_user("recipe_admin2")
+        Membership.objects.create(company=self.company, user=actor, manager=True)
+        self.client.force_login(actor)
+        url = self.url("order_recipe", self.order.pk)
+        foreign = Material.objects.create(company=self.other, code="X", name="X", kind="raw", unit="kg")
+        for materials, quantities in [([foreign.pk], ["1"]), ([self.metal.pk, self.metal.pk], ["1", "2"]),
+                                      ([self.metal.pk], ["-1"])]:
+            self.client.post(url, {"action": "save", "material": materials, "quantity": quantities})
+            self.assertEqual(OrderRecipeLine.objects.filter(order=self.order).count(), 0)
+        self.send()
+        response = self.client.post(url, {"action": "save", "material": [self.rubber.pk], "quantity": ["1"]})
+        self.assertRedirects(response, self.url("order", self.order.pk))
+        self.assertEqual(OrderRecipeLine.objects.filter(order=self.order).count(), 0)

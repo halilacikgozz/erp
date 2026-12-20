@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+{% if not writable %}<p role="alert">Teslim ve kontrol için stok ile satın alma modüllerini açın.</p>{% endif %}
+<p>Teslim edilen malzeme kontrolde bekler. Kalite yetkilisinin kabul ettiği miktar doğrudan siparişe ayrılır. Ret miktarı tekrar teslim alınabilir.</p>
+{% for purchase in orders %}
+<section id="talep-{{ purchase.pk }}">
+  <p class="eyebrow">{% if purchase.requirement_id %}#{{ purchase.requirement.order.number }}{% else %}Laboratuvar talebi{% endif %}{% if purchase.lab_lot %} · Numune lotu {{ purchase.lab_lot.code }}{% endif %} · {{ purchase.supplier }} · {{ purchase.get_status_display }}</p>
+  <h2>{{ purchase.material }}</h2>
+  <p>Sipariş {{ purchase.quantity }} · Teslim bekleyen {{ purchase.remaining }} {{ purchase.material.get_unit_display }} · Termin {{ purchase.deadline|date:"d.m.Y" }}</p>
+  {% if writable and purchase.remaining and purchase.status == 'ordered' %}
+  <form class="inline-form" action="{% url 'deliver' company.pk purchase.pk %}" method="post">
+    {% csrf_token %}
+    <label>Teslim belgesi / satır no<input name="reference" maxlength="80" required></label>
+    <label>Lot kodu<input name="lot_code" maxlength="60" required></label>
+    <label>Gelen miktar<input name="quantity" type="number" min="0.001" step="0.001" max="{{ purchase.remaining|stringformat:'s' }}" required></label>
+    <button>Teslim kaydet</button>
+  </form>
+  {% endif %}
+  {% for receipt in purchase.receipts.all %}
+  <div class="requirement">
+    <h3>{{ receipt.reference }} · Lot {{ receipt.lot_code }} · {{ receipt.quantity }} {{ purchase.material.get_unit_display }}</h3>
+    <small>Teslim · {{ receipt.received_by }} · {{ receipt.created|date:"d.m.Y H:i" }}</small>
+    {% if receipt.accepted == None %}
+      <p>Kontrol bekliyor</p>
+      {% if inspector and writable %}
+      <form class="inline-form" method="post" action="{% url 'inspect' company.pk receipt.pk %}">
+        {% csrf_token %}
+        <label>Kabul miktarı<input name="accepted" type="number" min="0" step="0.001" max="{{ receipt.quantity|stringformat:'s' }}" required></label>
+        <label>Ret gerekçesi<input name="reason" maxlength="250"></label>
+        <button>Kontrolü bitir ve kabulü ayır</button>
+      </form>
+      {% endif %}
+    {% else %}
+      <p>Kabul {{ receipt.accepted }} · Ret {{ receipt.rejected }} · {{ receipt.reason }}</p>
+      <small>Kontrol · {{ receipt.inspected_by }} · {{ receipt.inspected_at|date:"d.m.Y H:i" }}</small>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% empty %}<section>Teslim bekleyen veya tamamlanan satın alma siparişi yok.</section>{% endfor %}
+{% endblock %}

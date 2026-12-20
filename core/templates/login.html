@@ -1,0 +1,8 @@
+{% load static %}
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Giriş · ERP</title><link rel="stylesheet" href="{% static 'erp.css' %}"></head>
+<body><main class="signin"><section>
+<p class="eyebrow">ERP / Operasyon</p><h1>Oturum aç</h1>
+<form method="post">{% csrf_token %}{{ form.as_p }}
+<input type="hidden" name="next" value="{{ next }}"><button>Giriş yap</button></form>
+</section></main></body></html>
