@@ -25,3 +25,13 @@ komutu verileri siler.
 Başlatma betiği ilk çalışmada `.env` içinde rastgele bir gizli anahtar oluşturur.
 Bu dosyayı ve Docker volume'lerini saklayın. Uygulama varsayılan olarak yalnız
 aynı bilgisayardaki `127.0.0.1:8005` adresinden erişilebilir.
+
+Başlatma sonrasında uygulama açık kaldığı sürece GitHub `main` dalı beş
+dakikada bir kontrol edilir. Yeni commit bulunduğunda kaynak kod indirilir,
+PostgreSQL yedeği `update-backups` klasörüne alınır ve Docker imajı yeniden
+oluşturulur. Bu sırada kısa bir kesinti olabilir. `.env` ve Docker volume'leri
+korunur. Sonuç ve hatalar `guncelleme.log` dosyasına yazılır. Durdurma betiği
+otomatik kontrolü de durdurur. GitHub erişimi ve Docker Desktop gereklidir.
+Güncelleme sırasında veritabanı migration'ları uygulanabilir; kod geri
+yüklenebilse de migration geri dönüşü otomatik değildir. Gerekirse yedekten
+geri yükleme yapılmalıdır.

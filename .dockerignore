@@ -11,3 +11,7 @@ tmp/
 backups/
 staticfiles/
 qa/
+.erp-version
+.erp-stop-updates
+guncelleme.log
+update-backups/

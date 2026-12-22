@@ -1187,6 +1187,24 @@ devam planını yeniden yaz. Notu biriken çelişkili günlükler yerine güncel
 durumu gösteren bir devir dosyası olarak tut.
 ## 22 Aralık — Windows paketi
 
+Windows otomatik güncelleme isteği için başlatma sonrası çalışan arka plan
+denetçisi eklendi. GitHub `main` commit'i beş dakikada bir kontrol ediliyor;
+yeni commit varsa kaynak ZIP indirilip doğrulanıyor, PostgreSQL custom yedeği
+`update-backups/` altına alınıyor, kaynak dosyaları güncellenip Compose build
+ile servis yenileniyor. HTTP 200 kontrolünden sonra sürüm kaydediliyor.
+Başarısızlıkta eski kaynaklar geri kopyalanıp Compose tekrar başlatılıyor;
+veritabanı migration'ı otomatik geri alınmıyor. `.env`, DB ve medya volume'leri
+korunuyor. Durdurma betiği denetçiyi de sonlandıracak işaret bırakıyor.
+Güncelleme geçmişi/hataları `guncelleme.log` dosyasında. Windows paketine
+`.dockerignore` de eklendi; `.env` ve güncelleme yedekleri build dışında.
+
+Doğrulama: ZIP bütünlüğü, Compose yapılandırması ve diff kontrolü geçti.
+PowerShell veya Windows ortamı bu Mac'te bulunmadığından otomatik güncelleme
+uçtan uca çalıştırılmadı. Yeni koddan sonra uygulama testleri yeniden
+çalıştırılmadı (önceki 107 test sonucu uygulama koduna aittir). Sonraki adım
+Windows'ta yeni paketi açıp başlangıcı, GitHub'da yeni commit sonrası otomatik
+yenilemeyi, HTTP yanıtını ve `guncelleme.log` kaydını doğrulamak.
+
 Git gönderimi için uzak `main` üzerindeki yalnız ZIP içeren `ae9e96e` commit'i
 yerel dala fast-forward ile alındı. Güncel ZIP, kurulum kaynakları ve ilk
 kurulum arayüzü Git gönderimi için hazırlandı. Çıkarılmış `erp-windows/`

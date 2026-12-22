@@ -19,3 +19,7 @@ backups/
 .vscode/
 staticfiles/
 erp-windows/
+.erp-version
+.erp-stop-updates
+guncelleme.log
+update-backups/

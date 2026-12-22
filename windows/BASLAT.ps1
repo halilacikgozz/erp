@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
+Remove-Item '.erp-stop-updates' -ErrorAction SilentlyContinue
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw 'Docker Desktop kurulu degil. Docker Desktop kurup yeniden deneyin.'
@@ -30,3 +31,4 @@ for ($i = 0; $i -lt 30; $i++) {
 if (-not $ok) { throw 'Servis HTTP 200 vermedi. docker compose logs web komutuyla gunlugu inceleyin.' }
 Write-Host 'ERP hazir: http://127.0.0.1:8005/giris/'
 Start-Process 'http://127.0.0.1:8005/giris/'
+Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'GUNCELLE-IZLE.ps1') + '"'))
