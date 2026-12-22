@@ -1,0 +1,8 @@
+{% load static %}
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>İlk kurulum · ERP</title><link rel="stylesheet" href="{% static 'erp.css' %}"></head>
+<body><main class="signin"><section>
+<p class="eyebrow">ERP / İlk kurulum</p><h1>Yönetici ve firma oluştur</h1>
+<p>Bu ekran yalnızca ilk kullanıcı oluşturulana kadar açıktır.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button>Kurulumu tamamla</button></form>
+</section></main></body></html>

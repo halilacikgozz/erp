@@ -12,7 +12,8 @@ def route(suffix, view, name, *modules):
 
 urlpatterns = [
     path("", firms.index, name="index"),
-    path("giris/", auth.LoginView.as_view(template_name="login.html"), name="login"),
+    path("giris/", firms.ERPLoginView.as_view(), name="login"),
+    path("ilk-kurulum/", firms.initial_setup, name="initial_setup"),
     path("cikis/", auth.LogoutView.as_view(), name="logout"),
     path("yonetim/", admin.site.urls),
     path("firmalar/yeni/", firms.create_company, name="create_company"),

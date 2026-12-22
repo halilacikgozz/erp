@@ -1,3 +1,56 @@
+## 20 Aralık — görünüm şikâyeti kontrolü
+
+Safari yerel /firma/1/ sayfasında yeni HTML ile eski yeşil CSS kullanıyordu.
+Command+Option+R ile önbelleksiz yenileme yapıldı. Ekran görüntüsünde yeni
+mavi/lacivert tasarım, sol menü ve düzenli sipariş tablosu doğrulandı.
+Bu şikâyet tarayıcı önbelleğinden kaynaklandı ve açık sekmede çözüldü.
+
+Yerel HTTP /static/erp.css içeriği kaynak ve konteyner staticfiles dosyasıyla
+birebir aynı. CSS güncel lacivert/mavi ERP kabuğunu içeriyor. Giriş şablonu
+yalın form olarak kalıyor, uygulama içi base şablonu üst çubuk ve sol menü
+kullanıyor. Kullanıcının açık adresi ve gördüğü ekran henüz bilinmiyor.
+Tarayıcı görünümü incelenmedi, önbellek kaynaklı olduğu kesinleştirilmedi.
+Sonraki adım kullanıcının açık adresini ve hangi sayfayı kastettiğini belirlemek.
+
+## 20 Aralık — Mac güncel Docker dağıtımı tamamlandı
+
+Kullanıcının isteğiyle PostgreSQL ve medya backups/mac-update-20261220/
+altına yedeklendi. Arşiv listeleri doğrulandı, tam geri yükleme denenmedi.
+docker compose up --build -d başarılı. 0025 dahil tüm core migration'ları
+uygulandı. Altı sipariş korundu. PostgreSQL healthy, web Up, yerel /giris/
+HTTP 200. PostgreSQL test veritabanında 106/106 test geçti.
+Yönetici test istemcisiyle iki firmada ürün ve reçete sayfaları 200.
+Laboratuvar mevcut firma ayarlarında kapalı, bu nedenle 404 dönüyor.
+Firma seçimleri değiştirilmedi. Tarayıcı görsel kontrolü yapılmadı.
+
+Compose portu ERP_BIND_IP ile ayarlanabilir hale getirildi, varsayılan
+127.0.0.1. Uzak sunucuda yeniden dağıtım öncesi ERP_BIND_IP eski Tailscale
+adresiyle ayarlanmalı. Mac .env içine kalıcı gizli anahtar eklendi.
+Önceki DB'de kullanıcı tablosu yoktu. İlk admin hesabı oluşturuldu, parolası
+Git dışında backups/mac-update-20261220/giris.txt dosyasında (izin 600).
+Sonraki adım admin ile giriş ve firma modül ayarlarından ihtiyaç duyulan
+Laboratuvar modülünü etkinleştirme. Kaynak PDF'ler yeniden okunmadı.
+
+## 20 Aralık — Mac Docker durum kontrolü
+
+Yerel web Up, PostgreSQL healthy. 127.0.0.1:8000 yönlendirmeyle /firma/1/
+üzerinde HTTP 200 verdi. Compose dosyasındaki 100.118.175.105:8000/giris/
+de HTTP 200 verdi. Yerel web konteyneri 9 gün önce oluşturulmuş, güncel
+kodun çalışmadığı doğrulandı. Yerel web konteynerinde son core migration
+0003 ve uygulanmış. Mac deposunda 5d69b02 ile 0025 mevcut. Dockerfile kodu
+build sırasında kopyalıyor. Başlatma, build, migration veya test paketi çalıştırılmadı.
+Sonraki yerel build öncesi Mac için port bağlama adresini kontrol et ve
+yerel veriyi yedekle.
+
+## 20 Aralık — Mac üzerinde GitHub güncellemesi
+
+Yerel main dalı temizken git pull --ff-only ile 14c24b1'den 5d69b02'ye
+ilerledi. 113 dosya değişti. HEAD ile origin/main arasında commit farkı
+yok. Bu oturumda test, Docker, migration ve HTTP kontrolü yapılmadı.
+PDF'ler yeniden okunmadı. Aşağıdaki dağıtım sonuçları bu Mac için
+doğrulanmadı. Sonraki çalıştırmada yerel veriyi yedekleyip Docker Compose
+ile başlat, migration durumunu, servisleri ve HTTP yanıtını kontrol et.
+
 ## 20 Aralık — laboratuvar modülü ilk dilimi
 
 Kullanıcı, ayrı Laboratuvar modülünde numune kaydı, test sonucu, kabul/ret ve
@@ -1132,3 +1185,52 @@ Tarihi, tamamlanan değişiklikleri, çalıştırılan kontrolleri ve sonuçlar�
 yeni kararları ve kalan tam adımı güncelle. Öneri kullanıcıca değiştirildiyse
 devam planını yeniden yaz. Notu biriken çelişkili günlükler yerine güncel
 durumu gösteren bir devir dosyası olarak tut.
+## 22 Aralık — Windows paketi
+
+Git gönderimi için uzak `main` üzerindeki yalnız ZIP içeren `ae9e96e` commit'i
+yerel dala fast-forward ile alındı. Güncel ZIP, kurulum kaynakları ve ilk
+kurulum arayüzü Git gönderimi için hazırlandı. Çıkarılmış `erp-windows/`
+klasörü aynı ZIP'in yerel kopyası olduğundan Git dışında tutuldu.
+
+İlk kullanım geri bildirimi üzerine boş veritabanında giriş ekranından açılan
+`/ilk-kurulum/` formu eklendi. Form yönetici kullanıcı adı/parolası ve ilk
+firmayı birlikte oluşturur, kullanıcıyı otomatik giriş yaptırıp firma modül
+ayarlarına yönlendirir. İlk kullanıcı oluştuktan sonra kurulum rotası kapanır.
+Yönetici için mevcut `Firma ekle` bağlantısı ve firma oluşturma akışı korunur.
+Windows başlatma betiği servis hazır olunca tarayıcıyı açar. Kurulum yönergesi
+arayüz akışına göre güncellendi ve ZIP yeniden oluşturuldu.
+
+Doğrulama: ilk kurulum ve sonraki firma oluşturma testleri geçti. Tüm SQLite
+test paketinde 107 test geçti, PostgreSQL'e özel 6 test atlandı. ZIP bütünlüğü
+ve Compose yapılandırması temiz. Windows'ta gerçek açılış denenmedi; mevcut
+Windows kurulumunun verileri ve kullanıcı tipi görülmedi. Önceden kullanıcı
+oluşturulmuş bir veritabanında ilk kurulum ekranı açılmaz; mevcut yöneticiyle
+giriş yapıp `Firma ekle` kullanılmalı. Sonraki adım güncel ZIP'i Windows'ta
+kurup ilk kurulum, giriş ve yeni firma oluşturmayı tarayıcıda doğrulamak.
+
+Kullanıcının isteğiyle Compose dış portu 8000'den 8005'e değiştirildi;
+konteyner iç portu 8000 kaldı. Windows başlatma betiğinin HTTP kontrolü ve
+kurulum adresi 127.0.0.1:8005 oldu. ZIP yeniden üretildi; ZIP bütünlüğü ve
+Compose yapılandırması doğrulandı. Windows üzerinde canlı başlatma yapılmadı.
+
+Kullanıcının çift tıklayarak başlatma beklentisi üzerine `windows/BASLAT.cmd`
+eklendi ve ZIP yeniden oluşturuldu. CMD, PowerShell betiğini çağırır ve hata
+çıktısını görebilmek için pencereyi açık tutar. ZIP bütünlüğü yeniden doğrulandı;
+Windows üzerinde gerçek çift tıklama testi hâlâ yapılmadı.
+
+Kullanıcının Windows'ta çalıştırılabilir paket isteği için `erp-windows.zip`
+hazırlandı. Paket Django kaynak kodunu, Dockerfile/Compose yapılandırmasını,
+PowerShell başlatma-durdurma betiklerini ve `WINDOWS_KURULUM.md` yönergesini
+içeriyor. Başlatma betiği Docker Desktop durumunu kontrol eder, ilk kullanımda
+`.env` içinde rastgele gizli anahtar oluşturur, `docker compose up --build -d`
+çalıştırır, servis durumunu gösterir ve giriş sayfasında HTTP 200 bekler.
+Mac `.env`, veritabanı, medya ve yedekleri pakete alınmadı. Windows'ta ilk
+kurulum boş veritabanıyla başlar; yönetici hesabı ayrıca oluşturulur.
+
+Doğrulama: ZIP bütünlük kontrolü temiz, `docker compose config --quiet`
+başarılı, `manage.py check` temiz. Windows bilgisayarda Docker Desktop ile
+gerçek kurulum ve HTTP doğrulaması yapılamadı; PowerShell betiği Windows'ta
+henüz denenmedi. Kaynak PDF'ler bu dağıtım işi için yeniden okunmadı.
+Sonraki adım paketi Windows'ta açıp `windows/BASLAT.ps1` çalıştırmak, HTTP
+yanıtını doğrulamak ve ilk yönetici hesabını oluşturmak. Mac verilerinin
+aktarılması istenirse ayrı yedek/geri yükleme planı gerekir.

@@ -4,11 +4,15 @@ from functools import wraps
 from django import forms
 from django.contrib.auth.models import User
 from django.contrib import messages
+from django.contrib.auth import login
+from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
+from django.contrib.auth.decorators import login_not_required
 
 from .models import Company, Membership, ModuleChange
 from .modules import MODULES, PROFILES, active_modules, member_modules
@@ -61,11 +65,63 @@ def navigation(request):
             "lab_approver": getattr(request, "lab_approver", False)}
 
 
+class ERPLoginView(LoginView):
+    template_name = "login.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["needs_setup"] = not User.objects.exists()
+        return context
+
+
 def index(request):
     company = companies_for(request.user).first()
     if company:
         return redirect("company_home", cid=company.pk)
     return render(request, "company_home.html", {"title": "Firma seçimi"})
+
+
+class InitialSetupForm(UserCreationForm):
+    company_name = forms.CharField(label="Firma adı", max_length=100)
+    profile = forms.ChoiceField(label="Başlangıç şablonu", choices=[
+        (key, label) for key, (label, _) in PROFILES.items()
+    ])
+
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username", "company_name", "profile", "password1", "password2")
+
+    def clean_company_name(self):
+        name = self.cleaned_data["company_name"].strip()
+        if Company.objects.filter(name=name).exists():
+            raise forms.ValidationError("Bu firma adı kullanımda.")
+        return name
+
+
+@login_not_required
+@require_http_methods(["GET", "POST"])
+def initial_setup(request):
+    if User.objects.exists():
+        raise Http404
+    form = InitialSetupForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            if User.objects.exists():
+                raise Http404
+            user = form.save(commit=False)
+            user.is_staff = True
+            user.is_superuser = True
+            user.save()
+            profile = form.cleaned_data["profile"]
+            firm = Company.objects.create(
+                name=form.cleaned_data["company_name"],
+                manufacturing=profile != "trade",
+                enabled_modules=list(PROFILES[profile][1]),
+            )
+            ModuleChange.objects.create(company=firm, actor=user, before=[], after=firm.enabled_modules)
+        login(request, user)
+        return redirect("modules", cid=firm.pk)
+    return render(request, "initial_setup.html", {"form": form})
 
 
 def home(request, cid):

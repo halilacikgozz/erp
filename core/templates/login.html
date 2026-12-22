@@ -5,4 +5,5 @@
 <p class="eyebrow">ERP / Operasyon</p><h1>Oturum aç</h1>
 <form method="post">{% csrf_token %}{{ form.as_p }}
 <input type="hidden" name="next" value="{{ next }}"><button>Giriş yap</button></form>
+{% if needs_setup %}<p><a href="{% url 'initial_setup' %}">İlk kurulum: yönetici ve firma oluştur</a></p>{% endif %}
 </section></main></body></html>
