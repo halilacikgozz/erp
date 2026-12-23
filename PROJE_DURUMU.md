@@ -1302,3 +1302,22 @@ henüz denenmedi. Kaynak PDF'ler bu dağıtım işi için yeniden okunmadı.
 Sonraki adım paketi Windows'ta açıp `windows/BASLAT.ps1` çalıştırmak, HTTP
 yanıtını doğrulamak ve ilk yönetici hesabını oluşturmak. Mac verilerinin
 aktarılması istenirse ayrı yedek/geri yükleme planı gerekir.
+## 24 Aralık — Windows otomatik güncelleme 404 nedeni ve depo görünürlüğü
+
+Windows `guncelleme.log` ekran görüntüsünde iki denemede GitHub commit API'si
+404 döndü. `gh repo view` ile depo `PRIVATE` doğrulandı. Güncelleyici anonim
+istek gönderiyordu; özel depo anonim erişimde 404 döndürdüğü için otomatik
+güncelleme önceki haliyle çalışmıyordu. Kullanıcı depoyu herkese açmayı
+açıkça seçti. Görünürlük `gh repo edit ... --visibility public` ile `PUBLIC`
+yapıldı. Ön kontrol: `.env`, yedek, SQLite, dump veya anahtar dosyası Git'te
+izlenmiyor; ilgili dosyaların Git geçmişi de boş. Compose'daki `local-demo`
+veritabanı parolası kaynak kodda mevcut, port DB için dışarı açılmıyor.
+
+Doğrulama: anonim GitHub commit API HTTP 200 ve beklenen `bc71a6d` SHA;
+anonim zipball indirildi, arşiv bütünlüğü temiz, `compose.yaml` ve
+`core/settings.py` içinde. Windows'ta güncelleme işlemi henüz yeniden
+gözlenmedi. Sonraki adım Windows'ta açık uygulamanın 5 dakikalık sonraki
+denemesini bekleyip `guncelleme.log` içinde `Guncellendi:` kaydını ve firma
+oluştur sayfasının güncel görünümünü doğrulamak. Eğer aynı hata sürerse
+Windows ağ/proxy durumu ve güncelleyici logu incelenecek.
+
