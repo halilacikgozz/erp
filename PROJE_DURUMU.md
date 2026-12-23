@@ -1187,6 +1187,23 @@ devam planını yeniden yaz. Notu biriken çelişkili günlükler yerine güncel
 durumu gösteren bir devir dosyası olarak tut.
 ## 22 Aralık — Windows paketi
 
+24 Aralık firma oluştur görünümü: kullanıcının 127.0.0.1:8005/firmalar/yeni/
+ekran görüntüsünde form çok dar bir sütuna sıkışmıştı. Nedeni `base.html` içinde
+firma seçili değilken sidebar render edilmemesine rağmen `.app-frame` grid'inin
+238 px sidebar sütununu ayırmasıydı; ana içerik bu ilk sütuna düşüyordu.
+Firma yokken `no-sidebar` sınıfı ve tek sütun düzeni eklendi. Firma oluştur
+formu geniş/dar ekran için ayrı iki sütunlu kart düzenine geçirildi; alanlar,
+hatalar ve şablon açıklaması açık biçimde gösteriliyor. Üst çubuk dar ekranda
+satır kırabiliyor. Başlangıçta düşünülen manifest static değişikliği testte
+collectstatic öncesi hata verdiği için kaldırıldı; paket yalnız doğrulanan
+düzen düzeltmelerini içeriyor.
+
+Doğrulama: tüm SQLite testlerinde 108 geçti, PostgreSQL'e özel 6 atlandı;
+`manage.py check`, diff ve ZIP bütünlüğü temiz. Ekran görüntüsündeki HTML/CSS
+sebebi kodda giderildi; Windows üzerinde yeni sürümün görsel kontrolü henüz
+yapılmadı. Sonraki adım Windows otomatik güncellemesi veya yeni ZIP sonrası
+firma oluştur sayfasını yenileyip genişliğini ve firma kayıt akışını doğrulamak.
+
 23 Aralık Windows geri bildirimi: kullanıcı eski görünümde `Firma ekle`
 bağlantısının tıklanmadığını bildirdi. Windows tarayıcı URL'si, ekran görüntüsü,
 çalışan konteyner sürümü ve hata çıktısı henüz gelmedi; kök neden doğrulanmadı.

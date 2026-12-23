@@ -1,9 +1,29 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="layout">
-<aside>Firma oluşturulduktan sonra modülleri tek tek değiştirebilirsiniz. Kullanıcılar bölümünden firma üyeliği tanımlayın.</aside>
-<section><form method="post">{% csrf_token %}{{ form.as_p }}
-<p>Ticaret şablonunda satış, ürün, stok ve satın alma açıktır. Üretim şablonunda ayrıca teknik alanlar, planlama ve iş emirleri bulunur. Kalıplı üretim kalıphaneyi de açar.</p>
-<button>Oluştur ve modülleri düzenle</button></form></section>
+<div class="company-create-layout">
+  <section class="company-create-card">
+    <p class="company-create-intro">Yeni firmanın adını ve kullanacağı başlangıç şablonunu seçin.</p>
+    <form method="post">{% csrf_token %}
+      {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="company-create-field">
+        <label for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+        {{ form.name }}
+        {{ form.name.errors }}
+      </div>
+      <div class="company-create-field">
+        <label for="{{ form.profile.id_for_label }}">{{ form.profile.label }}</label>
+        {{ form.profile }}
+        {{ form.profile.errors }}
+      </div>
+      <button type="submit">Firmayı oluştur</button>
+    </form>
+  </section>
+  <aside class="company-create-help">
+    <h2>Şablon seçimi</h2>
+    <p><strong>Ticaret:</strong> satış, ürün, stok ve satın alma.</p>
+    <p><strong>Üretim:</strong> teknik alanlar, planlama ve iş emirleri.</p>
+    <p><strong>Kalıplı üretim:</strong> üretim alanlarına ek olarak kalıphane.</p>
+    <p>Firma oluşturulduktan sonra modülleri düzenleyebilir, kullanıcıları firmaya ekleyebilirsiniz.</p>
+  </aside>
 </div>
 {% endblock %}

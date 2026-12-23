@@ -9,9 +9,12 @@ class InitialSetupTests(TestCase):
     def test_admin_without_company_can_reach_create_company(self):
         user = User.objects.create_superuser('yonetici', password='GucluParola-2026!')
         self.client.force_login(user)
-        self.assertContains(self.client.get(reverse('index')), 'Firma oluştur')
-        self.assertContains(self.client.get(reverse('index')), 'Firma ekle')
+        home = self.client.get(reverse('index'))
+        self.assertContains(home, 'Firma oluştur')
+        self.assertContains(home, 'Firma ekle')
+        self.assertContains(home, 'app-frame no-sidebar')
         self.assertEqual(self.client.get(reverse('create_company')).status_code, 200)
+        self.assertContains(self.client.get(reverse('create_company')), 'app-frame no-sidebar')
 
     def test_first_run_creates_admin_and_company_then_closes_setup(self):
         self.assertContains(self.client.get(reverse("login")), "İlk kurulum")
