@@ -1187,6 +1187,17 @@ devam planını yeniden yaz. Notu biriken çelişkili günlükler yerine güncel
 durumu gösteren bir devir dosyası olarak tut.
 ## 22 Aralık — Windows paketi
 
+23 Aralık paket düzeni: ZIP açılınca `erp-windows/BASLAT.cmd` doğrudan görünür;
+kökte `DURDUR.cmd` de var. Başlatma betiği kurulu Docker Desktop kapalıysa
+kendi açıp hazır olmasını bekler. HTTP hazır olunca boş kurulumda doğrudan
+ilk kurulum sayfasını, mevcut kullanıcı varsa giriş sayfasını tarayıcıda açar.
+Otomatik güncelleyici kökteki CMD dosyalarını da sonraki sürümlerde yeniler.
+ZIP yeniden üretildi: 123 dosya, bütünlük kontrolü temiz. Compose config,
+`manage.py check` ve diff kontrolü temiz. Windows üzerinde gerçek çift
+tıklama yapılmadı. İlk kullanıcı adı/parola ve firma adı kullanıcı tarafından
+arayüzde girilmeli; Docker yapılandırması için işlem gerekmez. Sonraki adım
+paketi Windows'ta çıkarıp kök `BASLAT.cmd` ile ilk kurulumu doğrulamak.
+
 Windows otomatik güncelleme isteği için başlatma sonrası çalışan arka plan
 denetçisi eklendi. GitHub `main` commit'i beş dakikada bir kontrol ediliyor;
 yeni commit varsa kaynak ZIP indirilip doğrulanıyor, PostgreSQL custom yedeği

@@ -32,7 +32,7 @@ try {
 
         $backup = Join-Path $work 'backup'
         New-Item -ItemType Directory -Path $backup | Out-Null
-        $items = @('core', 'windows', '.dockerignore', 'Dockerfile', 'compose.yaml', 'requirements.txt', 'manage.py', 'WINDOWS_KURULUM.md')
+        $items = @('core', 'windows', 'BASLAT.cmd', 'DURDUR.cmd', '.dockerignore', 'Dockerfile', 'compose.yaml', 'requirements.txt', 'manage.py', 'WINDOWS_KURULUM.md')
         foreach ($item in $items) {
             if (Test-Path (Join-Path $root $item)) {
                 Copy-Item (Join-Path $root $item) (Join-Path $backup $item) -Recurse -Force
