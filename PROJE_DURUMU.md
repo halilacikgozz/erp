@@ -1187,6 +1187,16 @@ devam planını yeniden yaz. Notu biriken çelişkili günlükler yerine güncel
 durumu gösteren bir devir dosyası olarak tut.
 ## 22 Aralık — Windows paketi
 
+23 Aralık kurulum dosyası sadeleştirmesi: kökteki `BASLAT.cmd` ile aynı işi
+yapan `windows/BASLAT.cmd` kaldırıldı. `DURDUR.cmd` durdurma ve güncelleme
+işaretini tek başına yürütüyor; `windows/DURDUR.ps1` kaldırıldı. Güncelleme
+izleme döngüsü `windows/GUNCELLE.ps1 -Watch` içine taşındı ve ayrı
+`GUNCELLE-IZLE.ps1` kaldırıldı. Pakette iki CMD, iki PowerShell betiği kaldı.
+ZIP 120 dosyayla yeniden oluşturuldu; ZIP bütünlüğü, Compose yapılandırması,
+`manage.py check` ve diff kontrolü temiz. Windows çalıştırma testi yapılmadı.
+Sonraki adım güncel ZIP'i Windows'a aktarıp kök BASLAT/DURDUR ve otomatik
+güncellemeyi gerçek Docker Desktop ortamında doğrulamak.
+
 23 Aralık paket düzeni: ZIP açılınca `erp-windows/BASLAT.cmd` doğrudan görünür;
 kökte `DURDUR.cmd` de var. Başlatma betiği kurulu Docker Desktop kapalıysa
 kendi açıp hazır olmasını bekler. HTTP hazır olunca boş kurulumda doğrudan

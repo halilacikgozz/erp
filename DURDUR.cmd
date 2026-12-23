@@ -1,6 +1,7 @@
 @echo off
 cd /d "%~dp0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows\DURDUR.ps1"
+type nul > ".erp-stop-updates"
+docker compose down
 if errorlevel 1 echo Durdurma basarisiz. Yukaridaki hatayi kontrol edin.
 echo.
 pause

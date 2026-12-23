@@ -1,6 +1,21 @@
+param([switch]$Watch)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+if ($Watch) {
+    $watchMutex = New-Object System.Threading.Mutex($false, 'Local\ERPWindowsUpdateWatcher')
+    if (-not $watchMutex.WaitOne(0)) { return }
+    try {
+        while (-not (Test-Path (Join-Path $root '.erp-stop-updates'))) {
+            & $PSCommandPath
+            Start-Sleep -Seconds 300
+        }
+    } finally {
+        $watchMutex.ReleaseMutex()
+        $watchMutex.Dispose()
+    }
+    return
+}
 $repo = 'halilacikgozz/erp'
 $versionFile = Join-Path $root '.erp-version'
 $logFile = Join-Path $root 'guncelleme.log'

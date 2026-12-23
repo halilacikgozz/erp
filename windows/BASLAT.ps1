@@ -46,4 +46,4 @@ try {
     if ($setup.StatusCode -eq 200) { $startUrl = 'http://127.0.0.1:8005/ilk-kurulum/' }
 } catch { }
 Start-Process $startUrl
-Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'GUNCELLE-IZLE.ps1') + '"'))
+Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'GUNCELLE.ps1') + '"'), '-Watch')
