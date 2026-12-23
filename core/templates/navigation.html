@@ -4,6 +4,7 @@
   </a>
   {% if company %}<div class="company-chip"><small>ÇALIŞMA ALANI</small><b>{{ company.name }}</b></div>{% endif %}
   <div class="top-actions">
+    {% if user.is_superuser %}<a class="admin-link" href="{% url 'create_company' %}">Firma ekle</a>{% endif %}
     {% if user.is_superuser %}<a class="admin-link" href="{% url 'admin:index' %}">Yönetim</a>{% endif %}
     {% if user.is_authenticated %}
     <span class="user-chip"><span class="avatar">{{ user.username|slice:":1"|upper }}</span>{{ user.username }}</span>

@@ -15,7 +15,6 @@
   {% if manager %}<div class="sidebar-divider"></div><a class="side-link {% if request.resolver_match.url_name == 'modules' %}is-active{% endif %}" href="{% url 'modules' company.pk %}"><span class="side-icon">⚙</span>Firma modülleri</a>
   <a class="side-link {% if request.resolver_match.url_name == 'members' or request.resolver_match.url_name == 'member_access' %}is-active{% endif %}" href="{% url 'members' company.pk %}"><span class="side-icon">♙</span>Kullanıcı yetkileri</a>
   <a class="side-link {% if request.resolver_match.url_name == 'audit_log' %}is-active{% endif %}" href="{% url 'audit_log' company.pk %}"><span class="side-icon">▤</span>İşlem kayıtları</a>{% endif %}
-  {% if user.is_superuser %}<div class="sidebar-divider"></div><a class="side-link" href="{% url 'create_company' %}"><span class="side-icon">＋</span>Firma ekle</a>{% endif %}
   <div class="sidebar-bottom"><span class="online-dot"></span>Yerel ERP · Güvenli bağlantı</div>
 </aside>
 {% endif %}

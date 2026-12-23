@@ -1187,6 +1187,18 @@ devam planını yeniden yaz. Notu biriken çelişkili günlükler yerine güncel
 durumu gösteren bir devir dosyası olarak tut.
 ## 22 Aralık — Windows paketi
 
+23 Aralık Windows geri bildirimi: kullanıcı eski görünümde `Firma ekle`
+bağlantısının tıklanmadığını bildirdi. Windows tarayıcı URL'si, ekran görüntüsü,
+çalışan konteyner sürümü ve hata çıktısı henüz gelmedi; kök neden doğrulanmadı.
+Kodda firma oluşturma rotası ve POST akışı mevcut; testte çalışıyor. Superuser
+için `Firma ekle` bağlantısı sol menüden yüksek z-index'li üst çubuğa taşındı;
+firma yokken ana içerikte de `Firma oluştur` bağlantısı eklendi. ZIP yenilendi.
+Üç hedefli test, `manage.py check`, ZIP bütünlük ve diff kontrolleri geçti.
+Windows gerçek ortamında tıklama ve kayıt henüz doğrulanmadı. Kullanıcıya
+`http://127.0.0.1:8005/firmalar/yeni/` doğrudan adresi verildi. Sonraki adım
+Windows'taki tam URL ile doğrudan rotanın sonucunu alıp eski sunucu/önbellek,
+yetki veya arayüz nedenini ayırmak; ardından gerekirse gerçek nedenini düzeltmek.
+
 23 Aralık kurulum dosyası sadeleştirmesi: kökteki `BASLAT.cmd` ile aynı işi
 yapan `windows/BASLAT.cmd` kaldırıldı. `DURDUR.cmd` durdurma ve güncelleme
 işaretini tek başına yürütüyor; `windows/DURDUR.ps1` kaldırıldı. Güncelleme

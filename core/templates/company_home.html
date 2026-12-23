@@ -2,7 +2,7 @@
 {% block content %}
 <section>
 {% if manager %}Firma modüllerinden kullanmak istediğiniz ekranları açın.
-{% elif user.is_superuser %}Yeni bir firma oluşturun.
+{% elif user.is_superuser %}Henüz firma yok. <a href="{% url 'create_company' %}">Firma oluştur</a>.
 {% elif company %}Erişilebilir bir ekran açmak için firma yöneticinize başvurun.
 {% else %}Henüz bir firmaya atanmadınız. Sistem yöneticinize başvurun.{% endif %}
 </section>
