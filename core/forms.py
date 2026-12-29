@@ -219,6 +219,12 @@ class OrderCreateForm(OrderTechnicalForm):
         super().__init__(*args, company=company, modules=modules, **kwargs)
         self.fields["product"].queryset = Product.objects.filter(company=company, is_active=True)
         self.fields["selected_recipe"].queryset = Recipe.objects.filter(company=company, state="active")
+        self.recipe_options = [
+            [link.product_id, link.recipe_id, str(link.recipe), link.effective_from, link.effective_until, link.is_default]
+            for link in ProductRecipe.objects.filter(product__company=company, recipe__company=company,
+                recipe__state="active").select_related("recipe", "product")
+            if link.recipe.output_unit == link.product.unit
+        ] if "recipes" in (modules if modules is not None else active_modules(company)) else []
         if "recipes" not in (modules if modules is not None else active_modules(company)):
             self.fields.pop("selected_recipe")
         self.fields["quantity"].min_value = 1

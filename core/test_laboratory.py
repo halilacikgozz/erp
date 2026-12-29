@@ -153,3 +153,41 @@ class LaboratoryTests(TestCase):
         self.assertEqual(receipt.accepted, Decimal("20.000"))
         self.assertIsNone(receipt.allocation)
         self.assertEqual(purchase.material.lots.get(code="TED-LOT-1").available, Decimal("20.000"))
+
+    def test_rubber_batch_released_only_after_retest(self):
+        from .models import MaterialLot, Recipe
+        Membership.objects.filter(user=self.user).update(manager=True, enabled_modules=None)
+        self.company.enabled_modules = ["laboratory", "stock", "recipes", "products"]
+        self.company.save()
+        raw = MaterialLot.objects.create(material=self.material, available=20, code="R1")
+        output = Material.objects.create(company=self.company, kind="semi", name="Hamur", code="H", unit="kg")
+        recipe = Recipe.objects.create(company=self.company, code="R", kind="formula", state="active",
+                                       name="Karışım", output_quantity=10, output_unit="kg")
+        line = recipe.components.create(material=self.material, quantity=10)
+        payload = {"action": "mix", "token": "22898123-5dad-4ae6-8140-000000000001", "formula": recipe.pk, "material": output.pk,
+                   "batch": "5", "quantity": "0.1", "date": "2026-12-28", str(line.pk): raw.pk}
+        self.assertEqual(self.client.post(self.url(), payload).status_code, 302)
+        self.client.post(self.url(), payload)
+        sample = LabSample.objects.get(formula=recipe)
+        raw.refresh_from_db()
+        self.assertEqual(raw.available, 15)
+        self.assertContains(self.client.get(self.url()), "Kopma dayanımı")
+        for stage, values in [(1, ["65", "400", "18", "1.2"]), (2, ["20", "3", "1:05", "2:00", "3:09"])]:
+            self.client.post(self.url(), {"action": "approve", "sample": sample.pk})
+            self.assertFalse(output.lots.exists())
+            response = self.client.post(self.url(), {"action": "stage", "stage": stage, "sample": sample.pk,
+                "date": "2026-12-29", "outcome": "pass", **{f"value{i}": v for i, v in enumerate(values)}})
+            self.assertEqual(response.status_code, 302)
+        self.client.post(self.url(), {"action": "approve", "sample": sample.pk})
+        self.assertEqual(output.lots.get().available, 5)
+        self.assertEqual(output.lots.get().mix_sample.inputs.get().lot, raw)
+        self.assertEqual(sample.results.count(), 9)
+
+    def test_product_sample_uses_card_unit(self):
+        product = Order.objects.filter(company=self.company).first().product
+        response = self.client.post(self.url(), {"action": "sample", "product": product.pk,
+            "quantity": "1", "collected_at": "2026-12-28", "supplier": "A", "pieces": 1, "rubber": "on"})
+        self.assertEqual(response.status_code, 302)
+        sample = LabSample.objects.get(product=product)
+        self.assertEqual(sample.unit, product.unit)
+        self.assertEqual(sample.supplier_card.name, "A")

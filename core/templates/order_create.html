@@ -3,6 +3,31 @@
 <form method="post" class="order-create">{% csrf_token %}
 <section><h2>Sipariş bilgileri</h2>
 <p>Yıldızlı alanlar zorunludur. Dosyaları siparişi oluşturduktan sonra ekleyebilirsiniz.</p>
+{% if form.errors %}<div role="alert" class="error"><strong>Sipariş kaydedilemedi.</strong>
+{% for field in form %}{% if field.errors %}<p><a href="#{{ field.id_for_label }}">{{ field.label }}</a> {{ field.errors.as_text }}</p>{% endif %}{% endfor %}</div>{% endif %}
 {% include 'order_fields.html' %}
 </section><button>Siparişi oluştur</button>
-</form>{% endblock %}
+</form>
+{% if form.selected_recipe %}
+{{ form.recipe_options|json_script:"recipe-options" }}
+<script>
+const product = document.querySelector('[name="product"]');
+const due = document.querySelector('[name="due"]');
+const recipe = document.querySelector('[name="selected_recipe"]');
+const options = JSON.parse(document.getElementById('recipe-options').textContent);
+function updateRecipes() {
+    const previous = recipe.value;
+    const valid = options.filter(([id, , , start, end]) => String(id) === product.value &&
+        (!due.value || ((!start || start <= due.value) && (!end || end >= due.value))));
+    recipe.replaceChildren(new Option(valid.length ? 'Reçete seçin' : 'Uygun reçete bulunamadı', ''));
+    for (const [, id, label, , , preferred] of valid) {
+        recipe.add(new Option(label + (preferred ? ' (varsayılan)' : ''), id));
+    }
+    const selected = valid.find(row => String(row[1]) === previous) || valid.find(row => row[5]);
+    recipe.value = selected ? selected[1] : '';
+}
+product.addEventListener('change', updateRecipes);
+due.addEventListener('change', updateRecipes);
+updateRecipes();
+</script>
+{% endif %}{% endblock %}

@@ -1,3 +1,4 @@
+from django.contrib import messages
 from uuid import UUID, uuid4
 from django.http import Http404
 from django.db import IntegrityError, transaction
@@ -30,6 +31,7 @@ def create(request, cid):
                 order = form.save()
             request.audit_target = order
             request.audit_completed = True
+            messages.success(request, f"#{order.number} siparişi oluşturuldu.")
             return redirect("order", cid=cid, oid=order.pk)
         except IntegrityError:
             form.add_error("number", "Bu sipariş numarası firmada zaten kullanılıyor.")

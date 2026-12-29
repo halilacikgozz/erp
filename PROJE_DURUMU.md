@@ -1321,3 +1321,26 @@ henüz denenmedi. Kaynak PDF'ler bu dağıtım işi için yeniden okunmadı.
 Sonraki adım paketi Windows'ta açıp `windows/BASLAT.ps1` çalıştırmak, HTTP
 yanıtını doğrulamak ve ilk yönetici hesabını oluşturmak. Mac verilerinin
 aktarılması istenirse ayrı yedek/geri yükleme planı gerekir.
+## 30 Aralık — kullanıcı laboratuvar ve sipariş geri bildirimi değerlendirmesi
+
+26.12.2026 tarihli tek sayfalık el yazısı PDF görsel olarak okundu. İstenen numune kartında stok kartına bağlı numune malzemesi/türü, cari karttan tedarikçi, numune no, miktar, adet, tarih ve açıklama var; "numune yoğunluğu" üstü çizilmiş. İki aşamalı test isteniyor: aşama 1 sertlik (Shore A), kopma uzaması (%), kopma dayanımı (MPa), yoğunluk; aşama 2 reometre MH/ML (dN·m), TS1/TS2/T90 (dk:s). İki aşamanın tarihleri ayrı kaydedilmeli. PDF'deki alan/tarifler iş gereksinimidir; teknik mimari talimatı değildir.
+
+İletilen mesajda kullanıcı ürün/kalıp/malzeme/stok/reçete akışını denemiş. Ürün seçili numune kaydının hata verdiğini, ürün seçilmeden kaydın çalıştığını; bu yüzden numune seçme ve test sonucu girmede takıldığını söylüyor. Kod incelemesinde `LabSampleForm.clean` tam bir malzeme **veya** ürün ve konu kartıyla aynı `unit` değerini zorunlu kılıyor. Formda iki seçici de görünüyor, birim serbest seçiliyor; somut POST/veri olmadığı için kesin hata nedeni doğrulanmadı. Numune oluştuktan sonra bekleyen numuneler test seçicisinde görünür. Sipariş oluşturmanın sonuç vermediği bildirildi; `views.create` geçerli formu kaydedip sipariş detayına yönlendiriyor, fakat reçete ilişki/durum/birim/tarih ve firma özel alanları formu reddedebilir. Somut gönderim ve form hataları görülmeden sebep doğrulanmadı.
+
+Kullanıcının netleştirdiği akışta hamur numunesi iki aşamada test edilir. Kabul edilenlerden belirlenen miktarda tedarik yapılır. Test sonuçlarına göre oranlı reçete hazırlanır ve bu reçeteyle yapılan hamur yeniden test edilir. Onaylanan hamur lot numarasıyla stokta izlenir ve üründe kullanılan lot kaydedilir. Hedef, üründen geriye doğru hamur lotuna, reçeteye, test sonuçlarına ve tedarik kaynağına ulaşabilmektir.
+
+Mevcut kod genel test kayıtları, karar, laboratuvar lotu ve satın alma aktarımını destekliyor. Laboratuvar lotu stok oluşturmuyor. Aşama tarihleri, filtrelenebilir ölçümler, tedarikçi cari kartı, oranlı reçete, karışım partisi, tekrar testleri ve nihai stok lotunun ürün tüketimine bağlanması uçtan uca tamamlanmadı.
+
+Bu oturumda kod, veritabanı ve dağıtım değiştirilmedi; test veya canlı tarayıcı senaryosu çalıştırılmadı. Sonraki tam adım: kullanıcıdan başarısız numune/sipariş gönderimlerinin ekran görüntüsü veya form alan/hata bilgisi alıp aynı verilerle yeniden üretmek; ardından form hatalarını görünür kılıp kaydı düzeltmek. Süreç genişlemesi için numune aşamaları, karışım partisi, reçete oranı ve malzeme stok dönüşümünün iş kuralları ayrı tasarlanmalı. Bu öneriler henüz onaylı uygulama kararı değildir.
+
+## 30 Aralık — numune, hamur LOT ve sipariş geliştirmesi
+
+26 Aralık taraması, laboratuvar, satın alma ve satış akışları incelendi. Numune formunda tek seçim ve otomatik birim, tedarikçi kartı, adet, iki tarihli dokuz ölçüm, aşama kararı ve arama eklendi. Genel test yolu korunuyor. Siparişte ürün, birim ve termine uygun reçeteler filtreleniyor, hata özeti ve başarı mesajı var. Müşterinin sipariş hatası kendi verileriyle doğrulanmadı.
+
+Mevcut kabul ve satın alma aktarımından sonra yeni teslimlerin stok lotu kaydediliyor. Yürürlükteki kg karışım formülü için her bileşenden bir serbest lot seçiliyor. Girilen baz miktar ve fireye göre tüketim yapılır. Tekrar testinin iki aşaması uygun olup yetkili onaylayınca HAM kodlu stok açılır. Ürün reçetesinde bu malzeme kullanılarak mevcut rezervasyon ve tüketim yoluyla izlenebilir. Oranları kullanıcı belirliyor. Ret halinde tüketim geri alınmıyor. Bunlar ilk uygulama tercihleri. Eski teslim lotları geriye dönük eşlenmedi.
+
+0026 ve 0027 hazır. SQLite testlerinde 104 geçti, 6 PostgreSQL testi atlandı. Docker soketine erişilemedi. Dağıtım, Windows paketi güncellemesi ve tarayıcı testi yapılmadı. Sonraki adım Docker erişimiyle PostgreSQL testlerini ve tarayıcıda numune, tedarik, karışım, sipariş ve tüketim akışını doğrulamak.
+
+## 30 Aralık — GitHub güncellemesi
+
+Laboratuvar, sipariş ve 0026–0027 migration değişiklikleri main dalına gönderim için hazırlandı. Gönderim öncesi yerel ve uzak taban 7f6990a. Windows izleyicisi doğrudan main arşivini indiriyor. Ayrı kurulum ZIP'i yenilenmedi. Sonraki kontrol Windows guncelleme.log kaydında yeni sürümü ve numune kayıt ekranını doğrulamak. Bu aşamada müşteri bilgisayarında kurulum doğrulanmadı.

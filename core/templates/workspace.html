@@ -1,6 +1,7 @@
 {% load static django_htmx %}<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sipariş takibi · {{ company.name }}</title><link rel="stylesheet" href="{% static 'erp.css' %}">{% htmx_script %}
 <body>{% include 'navigation.html' %}<div class="app-frame">{% include 'sidebar.html' %}
 <main class="page-main"><div class="page-heading"><div><p class="eyebrow">{{ company.name }} / Satış</p><h1>Satış ve pazarlama</h1></div></div>
+{% for message in messages %}<p role="status"><strong>{{ message }}</strong></p>{% endfor %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <p><a href="{% url 'workspace' company.pk %}">← Siparişler</a></p>
 {% if order %}<article><section><div class="title"><div><p class="eyebrow">Sipariş #{{ order.number }}</p><h2>{{ order.product.name }}</h2></div><b class="status">{% if order.remaining == 0 %}Tamamlandı{% elif order.started %}İşlemde{% else %}Açık{% endif %}</b></div><p>{{ order.customer }} · Teslim {{ order.due|date:"d.m.Y" }}</p>

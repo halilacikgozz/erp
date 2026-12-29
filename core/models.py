@@ -276,7 +276,25 @@ class ProductRecipe(models.Model):
         ]
 
 
+class SupplierCard(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.PROTECT)
+    name = models.CharField(max_length=150)
+
+    class Meta:
+        unique_together = ("company", "name")
+
+    def __str__(self):
+        return self.name
+
+
 class LabSample(models.Model):
+    supplier_card = models.ForeignKey(SupplierCard, null=True, blank=True, on_delete=models.PROTECT)
+    pieces = models.PositiveIntegerField("Numune adedi", null=True, blank=True, validators=[MinValueValidator(1)])
+    mix_token = models.UUIDField(null=True, unique=True)
+    rubber = models.BooleanField(default=False)
+    formula = models.ForeignKey(Recipe, null=True, on_delete=models.PROTECT)
+    batch_quantity = models.DecimalField(max_digits=16, decimal_places=3, null=True)
+    output_lot = models.OneToOneField(MaterialLot, null=True, on_delete=models.PROTECT, related_name="mix_sample")
     STATES = [("pending", "Test/onay bekliyor"), ("approved", "Onaylandı"),
               ("rejected", "Reddedildi")]
     company = models.ForeignKey(Company, on_delete=models.PROTECT)
@@ -319,7 +337,15 @@ class LabSample(models.Model):
         return f"{self.number} · {subject}"
 
 
+class MixInput(models.Model):
+    sample = models.ForeignKey(LabSample, related_name="inputs", on_delete=models.PROTECT)
+    lot = models.ForeignKey(MaterialLot, on_delete=models.PROTECT)
+    quantity = models.DecimalField(max_digits=16, decimal_places=3)
+
+
 class LabTestResult(models.Model):
+    stage = models.PositiveSmallIntegerField(null=True)
+    measured_on = models.DateField(null=True)
     OUTCOMES = [("pass", "Uygun"), ("fail", "Uygun değil")]
     sample = models.ForeignKey(LabSample, related_name="results", on_delete=models.PROTECT)
     test_name = models.CharField("Test / karakteristik", max_length=150)
@@ -465,6 +491,7 @@ class PlannedOperation(models.Model):
 
 
 class Receipt(models.Model):
+    stock_lot = models.OneToOneField(MaterialLot, null=True, on_delete=models.PROTECT, related_name="delivery")
     purchase = models.ForeignKey(PurchaseRequest, related_name="receipts", on_delete=models.PROTECT)
     reference = models.CharField("Teslim belgesi / satır no", max_length=80)
     lot_code = models.CharField("Lot kodu", max_length=60)

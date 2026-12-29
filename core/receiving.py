@@ -101,6 +101,7 @@ def inspect(request, cid, rid):
         # quantities enter free stock after acceptance.
         lot = MaterialLot.objects.create(material=purchase.material, code=receipt.lot_code,
                                          available=0 if purchase.requirement_id else accepted)
+        receipt.stock_lot = lot
         if purchase.requirement_id:
             receipt.allocation = MaterialAllocation.objects.create(
                 requirement=purchase.requirement, lot=lot, quantity=accepted
