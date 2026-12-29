@@ -38,7 +38,7 @@ urlpatterns = [
     route("is-emirleri/rapor/sutunlarim/", operation_lists.preferences("shifts"), "shift_personal", "jobs"),
     route("is-emirleri/sutunlarim/", operation_lists.preferences("jobs"), "jobs_personal", "jobs"),
     route("is-emirleri/<int:jid>/vardiya/<int:sid>/ret/", corrections.reject, "reject_output", "jobs"),
-    route("is-emirleri/<int:jid>/vardiya/<int:sid>/sevk-iptal/", corrections.reverse_shipment, "reverse_shipment", "jobs"),
+    route("is-emirleri/<int:jid>/vardiya/<int:sid>/sevk-iptal/", corrections.reverse_shipment, "reverse_shipment", "jobs", "stock", "sales"),
     route("is-emirleri/<int:jid>/vardiya/", production.record, "shift_record", "jobs", "stock"),
     route("is-emirleri/<int:jid>/vardiya/<int:sid>/onay/", partial(production.decide, kind="approve"),
           "shift_approve", "jobs"),

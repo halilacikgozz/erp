@@ -1,6 +1,12 @@
 from django.db import models
 from django.core.validators import MinValueValidator
 from decimal import Decimal
+from datetime import timedelta
+
+
+class FormSubmission(models.Model):
+    token = models.UUIDField(unique=True)
+    created = models.DateTimeField(auto_now_add=True)
 
 
 class Company(models.Model):
@@ -112,6 +118,9 @@ class Recipe(models.Model):
 
 
 class Product(models.Model):
+    requires_mold = models.BooleanField("Kalıp ataması zorunlu", default=False)
+    requires_slot = models.BooleanField("Üretimden önce kapasite planı zorunlu", default=False)
+    requires_operations = models.BooleanField("İş emrinden önce hazırlıklar tamamlanmalı", default=False)
     UNITS = [("adet", "adet"), ("kg", "kg"), ("m", "m"), ("m2", "m²"), ("set", "set")]
     company = models.ForeignKey(Company, on_delete=models.PROTECT)
     code = models.CharField("Ürün kodu / SKU", max_length=60, blank=True)
@@ -205,6 +214,8 @@ class Entry(models.Model):
 
 
 class Material(models.Model):
+    lab_required = models.BooleanField("Laboratuvar onaylı kaynak zorunlu", default=False)
+    whole_units = models.BooleanField("İhtiyacı tam birime yukarı yuvarla", default=False)
     KINDS = [("raw", "Hammadde"), ("semi", "Yarı mamul")]
     UNITS = [("adet", "adet"), ("kg", "kg"), ("m", "m"), ("m2", "m²"), ("litre", "litre")]
     company = models.ForeignKey(Company, on_delete=models.PROTECT)
@@ -221,6 +232,17 @@ class Material(models.Model):
 
 
 class MaterialLot(models.Model):
+    @property
+    def has_quality_source(self):
+        if hasattr(self, "mix_sample"):
+            return self.mix_sample.status == "approved"
+        if not hasattr(self, "delivery"):
+            return False
+        delivery = self.delivery
+        return bool(delivery.accepted and delivery.purchase.lab_lot_id and
+                    delivery.purchase.lab_lot.samples.filter(
+                        supplier__iexact=delivery.purchase.supplier, status="approved").exists())
+
     material = models.ForeignKey(Material, on_delete=models.PROTECT, related_name="lots")
     code = models.CharField("Lot / depo referansı", max_length=60)
     available = models.DecimalField("Serbest miktar", max_digits=16, decimal_places=3)
@@ -229,7 +251,7 @@ class MaterialLot(models.Model):
         constraints = [models.CheckConstraint(condition=models.Q(available__gte=0), name="material_stock_nonnegative")]
 
     def __str__(self):
-        return f"{self.material} · {self.code} · {self.available}"
+        return f"{self.material} · {self.code} · #{self.pk} · {self.available}"
 
 
 class RecipeLine(models.Model):
@@ -285,6 +307,17 @@ class SupplierCard(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class LabLimit(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.PROTECT)
+    subject = models.CharField(max_length=40)
+    name = models.CharField(max_length=60)
+    minimum = models.DecimalField(max_digits=16, decimal_places=6)
+    maximum = models.DecimalField(max_digits=16, decimal_places=6)
+
+    class Meta:
+        unique_together = ("company", "subject", "name")
 
 
 class LabSample(models.Model):
@@ -421,10 +454,11 @@ class MaterialRequirement(models.Model):
 
     @property
     def shortage(self):
-        return self.quantity - self.reserved
+        return max(0, self.quantity - self.reserved)
 
 
 class MaterialAllocation(models.Model):
+    replacement = models.BooleanField(default=False)
     consumed = models.DecimalField(max_digits=16, decimal_places=3, default=0)
 
     @property
@@ -442,6 +476,7 @@ class MaterialAllocation(models.Model):
 
 
 class PurchaseRequest(models.Model):
+    closing_reason = models.CharField(max_length=250, blank=True)
     requirement = models.OneToOneField(MaterialRequirement, related_name="purchase", null=True, blank=True,
                                        on_delete=models.PROTECT)
     company = models.ForeignKey(Company, on_delete=models.PROTECT)
@@ -451,7 +486,7 @@ class PurchaseRequest(models.Model):
     quantity = models.DecimalField(max_digits=16, decimal_places=3)
     deadline = models.DateField("İhtiyaç tarihi")
     supplier = models.CharField("Tedarikçi", max_length=150, blank=True)
-    status = models.CharField(max_length=12, choices=[("requested", "Talep edildi"), ("ordered", "Sipariş verildi"), ("received", "Teslim alındı")], default="requested")
+    status = models.CharField(max_length=12, choices=[("requested", "Talep edildi"), ("ordered", "Sipariş verildi"), ("received", "Teslim alındı"), ("closed", "Kalanı kapatıldı")], default="requested")
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -565,9 +600,11 @@ class WorkOrder(models.Model):
             return "İptal edildi"
         if not self.order.remaining:
             return "Tamamlandı"
+        if self.to_make and self.corrections.filter(kind="reject").exists():
+            return "Yeniden üretim bekliyor"
         if self.to_make:
             return "Üretimde" if self.order.started else "Açık · Üretim bekliyor"
-        return "Üretim reddedildi" if self.pending == 0 and self.to_make else ("Kalite bekliyor" if self.pending else "Sevk bekliyor")
+        return "Kalite bekliyor" if self.pending else "Sevk bekliyor"
 
     @property
     def number(self):
@@ -609,6 +646,19 @@ class Shift(models.Model):
         return self.quantity - self.approved - self.rejected_before
 
     @property
+    def plan_warning(self):
+        slot = self.job.slots.filter(cancelled_at=None).first()
+        if not slot:
+            return "Kapasite planı yok"
+        from django.utils.timezone import localdate
+        if not localdate(slot.starts) <= self.day <= localdate(slot.ends - timedelta(microseconds=1)):
+            return "Plan dışı gün"
+        minutes = self.job.shifts.aggregate(total=models.Sum("minutes"))["total"]
+        if minutes * 60 > (slot.ends - slot.starts).total_seconds():
+            return "Plan süresi aşıldı"
+        return ""
+
+    @property
     def ready(self):
         return self.approved - self.shipped
 
@@ -638,6 +688,9 @@ class MaterialUse(models.Model):
 
 
 class ShiftEvent(models.Model):
+    @property
+    def net_quantity(self):
+        return self.quantity - sum(c.quantity for c in self.productioncorrection_set.all())
     shift = models.ForeignKey(Shift, related_name="events", on_delete=models.PROTECT)
     token = models.UUIDField(unique=True)
     kind = models.CharField(max_length=10, choices=[("approve", "Kalite onayı"), ("ship", "Sevkiyat")])
@@ -674,6 +727,8 @@ class CapacitySlot(models.Model):
 
 
 class ProductionCorrection(models.Model):
+    shift = models.ForeignKey(Shift, null=True, on_delete=models.PROTECT)
+    from_pending = models.BooleanField(default=False)
     job = models.ForeignKey(WorkOrder, on_delete=models.PROTECT, related_name="corrections")
     kind = models.CharField(max_length=12, choices=[("reject", "Ürün reddi"), ("reverse", "Sevk iptali")])
     token = models.UUIDField(unique=True)

@@ -32,6 +32,30 @@ def _catalog(request, cid, area):
     bound = {}
     if request.method == "POST":
         action = request.POST.get("action")
+        if product_area and action == "product_rules":
+            from django.core.exceptions import PermissionDenied
+            if not request.manager:
+                raise PermissionDenied
+            product = get_object_or_404(Product, company_id=cid, pk=request.POST.get("product"))
+            flags = ["requires_slot", "requires_operations", "requires_mold"]
+            for key in flags:
+                setattr(product, key, request.POST.get(key) == "on")
+            product.save(update_fields=flags)
+            request.audit_target = product
+            request.audit_completed = True
+            request.audit_details = {key: getattr(product, key) for key in flags}
+            return redirect("catalog", cid=cid)
+        if not product_area and action == "remove_component":
+            from django.core.exceptions import PermissionDenied
+            if not request.manager:
+                raise PermissionDenied
+            recipe = get_object_or_404(Recipe, company_id=cid, pk=request.POST.get("recipe"), state="draft")
+            component = get_object_or_404(recipe.components, pk=request.POST.get("component"))
+            request.audit_details = {"removed_component": component.pk, "quantity": str(component.quantity)}
+            component.delete()
+            request.audit_target = recipe
+            request.audit_completed = True
+            return redirect("recipes", cid=cid)
         if not product_area and action == "recipe_state":
             from django.contrib import messages
             from django.core.exceptions import PermissionDenied
@@ -47,6 +71,13 @@ def _catalog(request, cid, area):
             if state == "active" and not recipe.components.exists():
                 messages.error(request, "Yürürlüğe almak için reçeteye en az bir bileşen ekleyin.")
             else:
+                if state == "active":
+                    from .recipe_rules import check_mass
+                    try:
+                        check_mass(recipe, list(recipe.components.select_related("material")))
+                    except ValueError as exc:
+                        messages.error(request, str(exc))
+                        return redirect("recipes", cid=cid)
                 recipe.state = state
                 recipe.save(update_fields=["state"])
                 messages.success(request, "Reçete durumu güncellendi.")
@@ -94,7 +125,7 @@ def planning(request, cid, oid=None, error="", bound=None):
     mold_form = bound if isinstance(bound, forms.MoldRequirementForm) else forms.MoldRequirementForm()
     mold_form.fields["mold"].queryset = Mold.objects.filter(company_id=cid)
     requirements = list(order.requirements.filter(material__company_id=cid).select_related(
-        "material", "purchase").prefetch_related("allocations__lot", "allocations__release__actor", "material__lots")) if order else []
+        "material", "purchase").prefetch_related("allocations__lot", "allocations__release__actor", "material__lots__delivery__purchase")) if order else []
     for req in requirements:
         req.available_lots = [lot for lot in req.material.lots.all() if lot.available > 0]
     if order:
@@ -115,8 +146,11 @@ def planning(request, cid, oid=None, error="", bound=None):
 def submit(request, cid, oid):
     from .views import workspace
     try:
-        send_to_planning(cid, oid, modules=request.modules)
+        changed = send_to_planning(cid, oid, modules=request.modules)
+        request.audit_completed = True
+        request.audit_details = {"changed": changed}
     except ValueError as exc:
+        request.audit_rejected = True
         return workspace(request, cid, oid, str(exc))
     return redirect("plan_order", cid=cid, oid=oid)
 
@@ -187,7 +221,12 @@ def plan_action(request, cid, oid):
                 request_purchase(cid, oid, request.POST.get("requirement"), date.fromisoformat(request.POST.get("deadline", "")))
             elif action == "requirement":
                 material = get_object_or_404(Material, pk=request.POST.get("material"), company_id=cid)
-                MaterialRequirement.objects.create(order=order, material=material, quantity=positive(request.POST.get("quantity")))
+                quantity = positive(request.POST.get("quantity"))
+                if material.whole_units and quantity != int(quantity):
+                    raise ValueError("Bu malzeme için tam birim girin.")
+                if order.requirements.filter(material=material, quantity=quantity).exists():
+                    raise ValueError("Aynı malzeme ve miktar zaten ekli.")
+                MaterialRequirement.objects.create(order=order, material=material, quantity=quantity)
             elif action in ("mold", "operation"):
                 bound = forms.MoldRequirementForm(request.POST) if action == "mold" else forms.OperationForm(request.POST)
                 if action == "mold":

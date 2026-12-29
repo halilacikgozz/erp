@@ -5,6 +5,7 @@ from uuid import uuid4
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db.models import Sum
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -67,18 +68,16 @@ class Decision(forms.Form):
 
 def detail_context(request, job, form=None):
     shifts = list(job.shifts.select_related("actor").prefetch_related(
-        "uses__lot__material", "events__actor").order_by("-day", "-pk"))
+        "uses__lot__material", "events__actor", "events__productioncorrection_set").order_by("-day", "-pk"))
     for shift in shifts:
         shift.rejection_token = uuid4()
-        for event in shift.events.all():
-            if event.kind == "ship":
-                event.reverse_token = uuid4()
         shift.approval_token = uuid4()
         shift.shipping_token = uuid4()
         for event in shift.events.all():
             if event.kind == "ship":
                 event.reverse_token = uuid4()
-    if not job.cancelled_at and job.to_make and request.operator and "stock" in request.modules:
+    if (not job.cancelled_at and job.to_make and request.operator and "stock" in request.modules
+            and (job.order.started or not job.order.product.requires_slot or job.slots.filter(cancelled_at=None).exists())):
         form = form if form is not None else ShiftForm(job)
     context = dict(title=job.number, job=job, shifts=shifts, shift_form=form, corrections=job.corrections.select_related("actor").order_by("-pk"))
     if "planning" in request.modules:
@@ -101,32 +100,56 @@ def consume(shift, form):
     if not form.requirements or len(form.requirements) != order.requirements.filter(
             material__company_id=order.company_id).count():
         raise ValueError("İş emrinin malzeme ihtiyaçlarını kontrol edin.")
+    gross = shift.job.shifts.aggregate(total=Sum("quantity"))["total"]
     for req in form.requirements:
         # Cumulative rounding prevents small shifts from accumulating rounding differences.
-        through = (req.quantity * (order.produced + shift.quantity) / order.quantity).quantize(
-            Decimal("0.001"), rounding=ROUND_HALF_UP)
+        through = req.quantity * gross / order.quantity
+        if req.material.whole_units:
+            from decimal import ROUND_CEILING
+            through = through.to_integral_value(rounding=ROUND_CEILING)
+        else:
+            through = through.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
         allocations = list(MaterialAllocation.objects.select_for_update(of=("self",)).filter(
             requirement=req, release__isnull=True, lot__material=req.material).order_by("created", "pk"))
-        if sum(a.quantity for a in allocations) != req.quantity:
+        if sum(a.quantity for a in allocations if not a.replacement) != req.quantity:
             raise ValueError(f"{req.material.code} için rezervasyon eksik veya tutarsız.")
         need = through - sum(a.consumed for a in allocations)
         if need < 0:
             raise ValueError("Tüketim bakiyesi uyuşmuyor.")
         for allocation in allocations:
             take = min(need, allocation.remaining)
+            if take and req.material.lab_required and not allocation.lot.has_quality_source:
+                raise ValueError(f"{req.material.code} için onaylı kaynak gerekli.")
             if take:
                 allocation.consumed += take
                 allocation.save(update_fields=["consumed"])
                 MaterialUse.objects.create(shift=shift, requirement=req, lot_id=allocation.lot_id,
                                            allocation=allocation, quantity=take)
                 need -= take
+        if need and gross > order.quantity:
+            for lot in MaterialLot.objects.select_for_update().filter(
+                    material=req.material, available__gt=0).order_by("pk"):
+                if not need:
+                    break
+                if req.material.lab_required and not lot.has_quality_source:
+                    continue
+                take = min(need, lot.available)
+                lot.available -= take
+                lot.save(update_fields=["available"])
+                extra = MaterialAllocation.objects.create(requirement=req, lot=lot, quantity=take,
+                                                          consumed=take, replacement=True)
+                MaterialUse.objects.create(shift=shift, requirement=req, lot=lot,
+                                           allocation=extra, quantity=take)
+                need -= take
         if need:
-            raise ValueError("Ayrılan miktar tüketimi karşılamıyor.")
+            raise ValueError(f"{req.material.code} için {need} {req.material.unit} ek serbest stok gerekiyor.")
         key = str(req.pk)
         scrap = form.cleaned_data["scrap_" + key]
         if scrap:
             lot = MaterialLot.objects.select_for_update().get(
                 pk=form.cleaned_data["lot_" + key].pk, material=req.material)
+            if req.material.lab_required and not lot.has_quality_source:
+                raise ValueError("Fire için onaylı kaynak lotu seçin.")
             if scrap > lot.available:
                 raise ValueError(f"{req.material.code} için serbest stok fireyi karşılamıyor.")
             lot.available -= scrap
@@ -143,6 +166,8 @@ def record(request, cid, jid):
     try:
         with transaction.atomic():
             job = locked_job(cid, jid)
+            if job.order.product.requires_slot and not job.order.started and not job.slots.filter(cancelled_at=None).exists():
+                raise ValueError("Üretimden önce iş emrine kapasite zamanı ayırın.")
             form = ShiftForm(job, request.POST)
             if not form.is_valid():
                 return render(request, "work_order.html", detail_context(request, job, form))
@@ -195,6 +220,9 @@ def decide(request, cid, jid, sid, kind):
             if ShiftEvent.objects.filter(token=data["token"]).exists() or shift.events.filter(
                     kind=kind, reference=data["reference"]).exists():
                 raise ValueError("Bu işlem veya belge satırı daha önce kaydedildi.")
+            if kind == "ship" and ShiftEvent.objects.filter(
+                    shift__job=job, kind="ship", reference__iexact=data["reference"]).exists():
+                raise ValueError("Bu iş emrinde belge satırı kullanıldı. Farklı bir satır girin.")
             if kind == "approve":
                 if qty > shift.pending or qty > job.order.pending:
                     raise ValueError("Onay miktarı kontrol bekleyen üretimi aşıyor.")

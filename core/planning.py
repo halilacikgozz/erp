@@ -1,6 +1,7 @@
 """Siparişe bağlı planlama; stok ayırma ve talepler atomik yürütülür."""
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.db import transaction
+from .recipe_rules import amount_for, valid_on, check_mass
 from .modules import active_modules
 from .order_schema import OrderSchema
 from django.shortcuts import get_object_or_404
@@ -23,7 +24,9 @@ def positive(value):
 def send_to_planning(cid, oid, modules=None):
     order = get_object_or_404(Order.objects.select_for_update(), company_id=cid, pk=oid)
     if order.stage != "draft":
-        return
+        return False
+    if not order.product.is_active:
+        raise ValueError("Pasif ürün planlamaya gönderilemez.")
     if "planning" not in active_modules(order.company) or order.started:
         raise ValueError("Yalnızca üretimi başlamamış siparişler planlamaya gönderilebilir.")
     missing = OrderSchema(order.company, modules).missing(order)
@@ -33,6 +36,8 @@ def send_to_planning(cid, oid, modules=None):
     selected = order.selected_recipe
     if selected and (selected.company_id != cid or selected.state != "active"):
         raise ValueError("Seçilen reçete bu firmaya ait değil veya yürürlükte değil.")
+    if selected and not valid_on(selected, order.due):
+        raise ValueError("Reçete sipariş termininde geçerli değil.")
     if selected and selected.output_unit != order.product.unit:
         raise ValueError("Seçilen reçete çıktı birimi ürünün satış birimiyle eşleşmiyor.")
     if selected and not order.recipe_lines.exists():
@@ -49,23 +54,27 @@ def send_to_planning(cid, oid, modules=None):
     lines = components if is_component else (custom_lines or legacy_lines)
     if not lines:
         raise ValueError("Önce siparişe özel veya ürün varsayılan reçeteye en az bir malzeme ekleyin.")
+    if is_component:
+        check_mass(selected, components)
     for line in lines:
         if line.material.company_id != cid:
             raise ValueError("Reçete malzemesi bu firmaya ait değil.")
         if is_component:
-            quantity = (line.quantity * order.quantity / selected.output_quantity).quantize(
-                Decimal("0.001"), rounding=ROUND_HALF_UP)
-            if line.scrap_percent:
-                quantity = (quantity * (Decimal("1") + line.scrap_percent / Decimal("100"))).quantize(
-                    Decimal("0.001"), rounding=ROUND_HALF_UP)
+            quantity = amount_for(line, order.quantity, selected.output_quantity)
+            if quantity <= 0:
+                raise ValueError(f"{line.material.code} ihtiyacı 0,001 {line.material.unit} altında. Baz miktarı kontrol edin.")
         else:
             quantity = line.quantity * order.quantity
+            if line.material.whole_units:
+                from decimal import ROUND_CEILING
+                quantity = quantity.to_integral_value(rounding=ROUND_CEILING)
         if quantity > Decimal("9999999999999.999"):
             raise ValueError("Toplam ihtiyaç desteklenen miktarı aşıyor.")
         MaterialRequirement.objects.create(order=order, material=line.material, quantity=quantity)
     order.stage = "planning"
     order.sent_at = timezone.now()
     order.save(update_fields=["stage", "sent_at"])
+    return True
 
 
 @transaction.atomic
@@ -77,8 +86,12 @@ def reserve(cid, oid, rid, lid, amount):
         raise ValueError("Stok veya planlama kapalı.")
     requirement = get_object_or_404(MaterialRequirement, pk=rid, order=order, material__company_id=cid)
     lot = get_object_or_404(MaterialLot.objects.select_for_update(), pk=lid, material=requirement.material)
+    if requirement.material.lab_required and not lot.has_quality_source:
+        raise ValueError("Bu kart için laboratuvar onaylı lot seçin.")
     amount = positive(amount)
-    if PurchaseRequest.objects.filter(requirement=requirement).exclude(status="received").exists():
+    if requirement.material.whole_units and amount != int(amount):
+        raise ValueError("Tam birim ayırın.")
+    if PurchaseRequest.objects.filter(requirement=requirement).exclude(status__in=["received", "closed"]).exists():
         raise ValueError("Bu ihtiyaç için açık satın alma talebi var; tekrar stok ayırmayın.")
     if amount > requirement.shortage or amount > lot.available:
         raise ValueError("Miktar, kalan ihtiyacı veya lotun serbest stok miktarını aşıyor.")

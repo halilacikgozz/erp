@@ -1,5 +1,7 @@
 from contextlib import nullcontext
 from functools import wraps
+from uuid import UUID, uuid4
+from .models import FormSubmission
 
 from django import forms
 from django.contrib.auth.models import User
@@ -48,7 +50,21 @@ def company_view(view, *required):
             request.lab_approver = request.user.is_superuser or membership.manager or membership.lab_approver
             if not set(required).issubset(request.modules):
                 raise Http404
-            response = view(request, cid=cid, **kwargs)
+            # The company lock serializes two submissions of the same rendered form.
+            token = request.POST.get("submission") if write else None
+            if token:
+                try:
+                    token = UUID(token)
+                except ValueError:
+                    raise Http404
+            if token and FormSubmission.objects.filter(token=token).exists():
+                messages.warning(request, "Bu form daha önce kaydedildi.")
+                request.audit_rejected = True
+                response = redirect(request.path)
+            else:
+                response = view(request, cid=cid, **kwargs)
+                if token and getattr(request, "audit_completed", False):
+                    FormSubmission.objects.create(token=token)
             if write:
                 record_request(request, response.status_code)
             return response
@@ -58,7 +74,7 @@ def company_view(view, *required):
 def navigation(request):
     if not request.user.is_authenticated:
         return {}
-    return {"companies": companies_for(request.user), "company": getattr(request, "company", None),
+    return {"submission_id": uuid4, "companies": companies_for(request.user), "company": getattr(request, "company", None),
             "inspector": getattr(request, "inspector", False),
             "modules": getattr(request, "modules", {}), "manager": getattr(request, "manager", False),
             "lab_technician": getattr(request, "lab_technician", False),

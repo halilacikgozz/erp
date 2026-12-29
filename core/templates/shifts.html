@@ -7,7 +7,7 @@
 <form class="tools">{{ filters.as_div }}<button>Filtrele</button><a href="{{ request.path }}">Temizle</a></form>
 <p>Seçilen üretim tarihlerindeki vardiyaların güncel kalite ve sevk durumunu gösterir.</p>
 <div class="metrics">
-<div><small>Üretilen adet</small><b>{{ quantity_total }}</b></div>
+<div><small>Ret</small><b>{{ rejected_total }}</b></div><div><small>Net üretim</small><b>{{ net_quantity }}</b></div><div><small>Brüt üretim</small><b>{{ quantity_total }}</b></div>
 <div><small>Onaylanan</small><b>{{ approved_total }}</b></div>
 <div><small>Sevk edilen</small><b>{{ shipped_total }}</b></div>
 <div><small>Çalışma (dk)</small><b>{{ minutes_total }}</b></div>

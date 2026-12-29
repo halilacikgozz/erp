@@ -21,6 +21,12 @@ def readiness(order, requirements):
     problems = []
     if order.started or order.stage != "planning":
         problems.append("Bu sipariş planlama aşamasında değil.")
+    if not order.product.is_active:
+        problems.append("Ürün pasif. Ürün kartını kontrol edin.")
+    if order.product.requires_mold and not order.mold_requirements.exists():
+        problems.append("Bu ürün için kalıp ataması zorunlu.")
+    if order.product.requires_operations and order.operations.filter(completed=False).exists():
+        problems.append("Önce hazırlık operasyonlarını tamamlayın.")
     if not requirements:
         problems.append("Malzeme ihtiyacı tanımlanmamış.")
     for req in requirements:
@@ -53,6 +59,8 @@ def issue(request, order):
     if job.deadline > order.due:
         form.add_error("deadline", "Planlanan bitiş sipariş termininden sonra olamaz.")
         return form
+    if job.deadline < timezone.localdate():
+        messages.warning(request, "İş emrinin bitiş tarihi geçmiş.")
     job.order = order
     job.target = order.quantity
     job.actor = request.user
@@ -83,6 +91,8 @@ def cancel(request, cid, jid):
         messages.error(request, "İptal gerekçesi girin (en fazla 250 karakter).")
         return redirect("work_order", cid=cid, jid=jid)
     job.cancelled_at = timezone.now()
+    job.slots.filter(cancelled_at=None).update(cancelled_at=job.cancelled_at, cancelled_by=request.user,
+                                               reason=reason)
     job.cancelled_by = request.user
     job.reason = reason
     job.save(update_fields=["cancelled_at", "cancelled_by", "reason"])

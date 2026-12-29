@@ -1,6 +1,6 @@
-{% extends 'base.html' %}{% block content %}
+{% extends 'base.html' %}{% block content %}{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
 <p><a href="{% url 'workspace' company.pk %}">← Siparişler</a></p>
-<form method="post" class="order-create">{% csrf_token %}
+<form method="post" class="order-create">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}">
 <section><h2>Sipariş bilgileri</h2>
 <p>Yıldızlı alanlar zorunludur. Dosyaları siparişi oluşturduktan sonra ekleyebilirsiniz.</p>
 {% if form.errors %}<div role="alert" class="error"><strong>Sipariş kaydedilemedi.</strong>

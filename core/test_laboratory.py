@@ -140,6 +140,10 @@ class LaboratoryTests(TestCase):
         self.assertContains(self.client.get(reverse("purchasing", args=[self.company.pk])), lot.code)
         response = self.client.post(reverse("purchase_action", args=[self.company.pk, purchase.pk]),
                                     {"supplier": "Tedarikçi B"})
+        purchase.refresh_from_db()
+        self.assertEqual(purchase.status, "requested")
+        response = self.client.post(reverse("purchase_action", args=[self.company.pk, purchase.pk]),
+                                    {"supplier": "Tedarikçi A"})
         self.assertEqual(response.status_code, 302)
         response = self.client.post(reverse("deliver", args=[self.company.pk, purchase.pk]), {
             "reference": "IRS-1", "lot_code": "TED-LOT-1", "quantity": "20.000",

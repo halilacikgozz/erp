@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.views.decorators.http import require_POST
 
+from .recipe_rules import applicable
 from .models import Material, Order, OrderRecipeLine, ProductRecipe, Recipe, RecipeComponent
 
 
@@ -29,21 +30,18 @@ def update(request, cid, oid):
         messages.error(request, "Özel reçete yalnız satış aşamasındaki siparişte düzenlenebilir.")
         return redirect("order", cid=cid, oid=oid)
     action = request.POST.get("action")
-    if action == "use_product":
+    if action in ("use_product", "select_recipe"):
+        links = ProductRecipe.objects.filter(product=order.product, recipe__company_id=cid).select_related("recipe")
+        link = (links.filter(is_default=True).first() if action == "use_product"
+                else links.filter(recipe_id=request.POST.get("recipe")).first())
+        legacy = action == "use_product" and not links.exists() and order.product.recipe_lines.exists()
+        if not legacy and not applicable(link, order.due):
+            messages.error(request, "Geçerli reçete bulunamadı. Önceki seçim korundu.")
+            return redirect("order", cid=cid, oid=oid)
         order.recipe_lines.all().delete()
-        default = ProductRecipe.objects.filter(product=order.product, is_default=True,
-                                               recipe__company_id=cid, recipe__state="active").select_related("recipe").first()
-        order.selected_recipe = default.recipe if default else None
+        order.selected_recipe = link.recipe if link else None
         order.save(update_fields=["selected_recipe"])
-        messages.success(request, "Sipariş ürünün varsayılan reçetesini kullanacak.")
-        return redirect("order", cid=cid, oid=oid)
-    if action == "select_recipe":
-        recipe = get_object_or_404(Recipe.objects.filter(
-            company_id=cid, state="active", product_links__product=order.product), pk=request.POST.get("recipe"))
-        order.recipe_lines.all().delete()
-        order.selected_recipe = recipe
-        order.save(update_fields=["selected_recipe"])
-        messages.success(request, "Sipariş reçetesi seçildi.")
+        messages.success(request, "Sipariş reçetesi güncellendi.")
         return redirect("order", cid=cid, oid=oid)
     materials = request.POST.getlist("material")
     quantities = request.POST.getlist("quantity")

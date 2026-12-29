@@ -3,6 +3,7 @@ from django.db.models import Q
 from datetime import date
 from decimal import Decimal
 from .order_schema import OrderSchema, LABELS, custom_field
+from .recipe_rules import valid_on
 from .modules import active_modules
 from .models import (Material, MaterialLot, Product, RecipeLine, Recipe, RecipeComponent,
                      ProductRecipe, Mold, MoldRequirement, PlannedOperation, Order)
@@ -11,13 +12,22 @@ from .models import (Material, MaterialLot, Product, RecipeLine, Recipe, RecipeC
 class MaterialForm(forms.ModelForm):
     class Meta:
         model = Material
-        fields = ["code", "name", "kind", "unit"]
+        fields = ["code", "name", "kind", "unit", "lab_required", "whole_units"]
 
 
 class MaterialLotForm(forms.ModelForm):
     class Meta:
         model = MaterialLot
         fields = ["material", "code", "available"]
+
+    def clean(self):
+        data = super().clean()
+        material, amount = data.get("material"), data.get("available")
+        if material and material.whole_units and amount is not None and amount != int(amount):
+            self.add_error("available", "Bu kart için tam birim girin.")
+        if material and material.lab_required:
+            self.add_error("material", "Laboratuvar onaylı malzeme için mal kabul veya hamur hazırlama kullanın.")
+        return data
 
     def clean_available(self):
         value = self.cleaned_data["available"]
@@ -29,7 +39,7 @@ class MaterialLotForm(forms.ModelForm):
 class ProductForm(forms.ModelForm):
     class Meta:
         model = Product
-        fields = ["code", "name", "family", "unit", "description", "is_active", "work_center"]
+        fields = ["code", "name", "family", "unit", "description", "is_active", "work_center", "requires_mold", "requires_slot", "requires_operations"]
         labels = {"name": "Ürün adı", "work_center": "Varsayılan iş merkezi"}
 
 
@@ -142,6 +152,8 @@ ORDER_TECHNICAL_FIELDS = ["product_size", "product_type", "mold_numbers", "volum
 
 
 class OrderTechnicalForm(forms.ModelForm):
+    volume_per_piece = forms.DecimalField(required=False, localize=True, max_digits=14, decimal_places=3,
+                                          min_value=Decimal("0.001"), label="Hacim (dm³/adet)")
     class Meta:
         model = Order
         fields = ORDER_TECHNICAL_FIELDS
@@ -220,7 +232,9 @@ class OrderCreateForm(OrderTechnicalForm):
         self.fields["product"].queryset = Product.objects.filter(company=company, is_active=True)
         self.fields["selected_recipe"].queryset = Recipe.objects.filter(company=company, state="active")
         self.recipe_options = [
-            [link.product_id, link.recipe_id, str(link.recipe), link.effective_from, link.effective_until, link.is_default]
+            [link.product_id, link.recipe_id, str(link.recipe),
+             max(filter(None, [link.effective_from, link.recipe.effective_from]), default=None),
+             min(filter(None, [link.effective_until, link.recipe.effective_until]), default=None), link.is_default]
             for link in ProductRecipe.objects.filter(product__company=company, recipe__company=company,
                 recipe__state="active").select_related("recipe", "product")
             if link.recipe.output_unit == link.product.unit
@@ -253,6 +267,8 @@ class OrderCreateForm(OrderTechnicalForm):
                 self.add_error("selected_recipe", "Bu reçete seçilen ürünle ilişkilendirilmemiş.")
             elif recipe.output_unit != product.unit:
                 self.add_error("selected_recipe", "Reçete çıktı birimi ürünün satış birimiyle eşleşmeli.")
+            elif due and not valid_on(recipe, due):
+                self.add_error("selected_recipe", "Reçete teslim tarihinde geçerli değil.")
             elif due and ((link.effective_from and link.effective_from > due) or
                           (link.effective_until and link.effective_until < due)):
                 self.add_error("selected_recipe", "Bu ürün–reçete ilişkisi sipariş termininde geçerli değil.")
@@ -263,7 +279,9 @@ class OrderCreateForm(OrderTechnicalForm):
                                            Q(effective_until__isnull=True) | Q(effective_until__gte=due))
             default = defaults.select_related("recipe").first()
             if default:
-                if default.recipe.output_unit == product.unit:
+                if due and not valid_on(default.recipe, due):
+                    self.add_error("selected_recipe", "Varsayılan reçete teslim tarihinde geçerli değil.")
+                elif default.recipe.output_unit == product.unit:
                     cleaned["selected_recipe"] = default.recipe
                 else:
                     self.add_error("selected_recipe", "Ürün varsayılan reçetesinin çıktı birimi eşleşmiyor.")

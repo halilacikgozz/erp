@@ -2,7 +2,7 @@
 from django import forms
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import F, Q, Sum
+from django.db.models import F, Q, Sum, Case, When, Value, DecimalField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -18,7 +18,7 @@ class Search(forms.Form):
     state = forms.ChoiceField(label="Durum", required=False, choices=[
         ("", "Tümü"), ("requested", "Talep edildi"), ("ordered", "Sipariş verildi"),
         ("pending", "Kontrol bekliyor"), ("late", "Teslim gecikti"),
-        ("rejected", "Ret kaydı var"), ("received", "Teslim alındı")])
+        ("rejected", "Ret kaydı var"), ("received", "Teslim alındı"), ("closed", "Kalanı kapatıldı")])
     start = forms.DateField(label="İlk ihtiyaç tarihi", required=False, widget=forms.DateInput(attrs={"type": "date"}))
     end = forms.DateField(label="Son ihtiyaç tarihi", required=False, widget=forms.DateInput(attrs={"type": "date"}))
 
@@ -39,7 +39,9 @@ def balances(cid):
         pending_qty=Sum("receipts__quantity", filter=pending, default=0),
         accepted_qty=Sum("receipts__accepted", default=0),
         rejected_qty=Sum(F("receipts__quantity") - F("receipts__accepted"), default=0),
-    ).annotate(open_qty=F("quantity") - F("pending_qty") - F("accepted_qty"))
+    ).annotate(open_qty=Case(When(status="closed", then=Value(0)),
+            default=F("quantity") - F("pending_qty") - F("accepted_qty"),
+            output_field=DecimalField(max_digits=16, decimal_places=3)))
 
 
 def filtered(qs, data, today):
@@ -99,11 +101,32 @@ def place(request, cid, pid):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     supplier = request.POST.get("supplier", "").strip()
+    if request.POST.get("action") == "close":
+        reason = request.POST.get("reason", "").strip()
+        if (purchase.status not in ("ordered", "requested") or purchase.receipts.filter(accepted=None).exists()
+                or not 3 <= len(reason) <= 250 or not purchase.requirement_id):
+            messages.error(request, "Açık sipariş talebi, sonuçlanmış teslimler ve kapatma gerekçesi gerekir.")
+        else:
+            purchase.status = "closed"
+            purchase.closing_reason = reason
+            purchase.save(update_fields=["status", "closing_reason"])
+            request.audit_completed = True
+            request.audit_target = purchase
+            request.audit_details = {"reason": reason}
+            messages.success(request, "Kalan tedarik kapatıldı. Planlamada stok ayırabilirsiniz.")
+        return redirect("purchasing", cid=cid)
     if purchase.status != "requested":
         messages.error(request, "Bu talep daha önce siparişe dönüştürüldü.")
     elif not supplier or len(supplier) > 150:
         messages.error(request, "Tedarikçi adı girin (en fazla 150 karakter).")
     else:
+        if purchase.lab_lot_id and not purchase.lab_lot.samples.filter(
+                supplier__iexact=supplier, status="approved").exists():
+            messages.error(request, "Bu tedarikçi için onaylı numune yok. Lotun onaylı tedarikçisini seçin.")
+            return redirect("purchasing", cid=cid)
+        if purchase.material.lab_required and not purchase.lab_lot_id:
+            messages.error(request, "Önce laboratuvar lotunu bu talebe bağlayın.")
+            return redirect("purchasing", cid=cid)
         purchase.supplier = supplier
         purchase.status = "ordered"
         purchase.save(update_fields=["supplier", "status"])

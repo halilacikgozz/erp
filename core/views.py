@@ -15,7 +15,20 @@ def workspace(request, cid, oid, error="", technical_form=None):
     order = get_object_or_404(orders, pk=oid)
     if technical_form is None:
         technical_form = OrderTechnicalForm(instance=order, company=company, modules=request.modules)
-    return render(request, "workspace.html", {"company": company,
+    history = []
+    if "jobs" in request.modules:
+        for job in order.work_orders.prefetch_related("shifts__events", "corrections"):
+            history.append((job.created, job.number, job.target))
+            if job.cancelled_at:
+                history.append((job.cancelled_at, f"{job.number} iptal · {job.reason}", job.target))
+            for shift in job.shifts.all():
+                history.append((shift.created, f"{job.number} · Vardiya {shift.pk} · {shift.worker}", shift.quantity))
+                for event in shift.events.all():
+                    history.append((event.created, f"{event.get_kind_display()} · {event.reference}", event.quantity))
+            for correction in job.corrections.all():
+                history.append((correction.created, f"{correction.get_kind_display()} · {correction.reason}", correction.quantity))
+    history.extend((entry.created, entry.label, entry.amount) for entry in order.entries.all())
+    return render(request, "workspace.html", {"company": company, "history": sorted(history, reverse=True),
         "order": order, "summary": technical_form.schema.summary(order), "error": error, "token": uuid4(),
         "technical_form": technical_form})
 
@@ -31,6 +44,9 @@ def create(request, cid):
                 order = form.save()
             request.audit_target = order
             request.audit_completed = True
+            from django.utils.timezone import localdate
+            if order.due < localdate():
+                messages.warning(request, "Siparişin teslim tarihi geçmiş.")
             messages.success(request, f"#{order.number} siparişi oluşturuldu.")
             return redirect("order", cid=cid, oid=order.pk)
         except IntegrityError:
@@ -43,10 +59,15 @@ def create(request, cid):
 def change(request, cid, oid):
     if request.company.manufacturing and "jobs" not in request.modules:
         raise Http404
+    from django.core.exceptions import PermissionDenied
+    permissions = {"start": request.stock_manager, "produce": request.operator,
+                   "approve": request.final_inspector, "ship": request.dispatcher}
+    if not permissions.get(request.POST.get("action"), False):
+        raise PermissionDenied
     try:
         with transaction.atomic():
             order = get_object_or_404(Order.objects.select_for_update(), pk=oid, company_id=cid)
-            if order.stage == "planning" or not order.product.stock_id:
+            if order.stage == "planning" or not order.product.stock_id or order.selected_recipe_id or order.recipe_lines.exists():
                 raise ValueError("Bu sipariş yeni üretim planlama akışındadır. Üretim bildirimi bu aşamada açık değil.")
             token = UUID(request.POST["token"])
             if not Entry.objects.filter(order=order, token=token).exists():

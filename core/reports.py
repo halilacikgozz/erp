@@ -27,7 +27,7 @@ def values(s, chosen):
     row = dict(day=s.day.strftime("%d.%m.%Y"), job=s.job.number, number=s.job.order.number,
                worker=s.worker, center=s.job.center, period=s.period, minutes=s.minutes,
                quantity=s.quantity, approved=s.approved, shipped=s.shipped, ready=s.ready,
-               pending=s.pending, product=s.job.order.product.name, actor=s.actor.username)
+               pending=s.pending, rejected=s.rejected, net_quantity=s.quantity - s.rejected, product=s.job.order.product.name, actor=s.actor.username)
     return [row[c["key"]] for c in chosen]
 
 
@@ -55,7 +55,8 @@ def register(request, cid):
     if filters.is_valid() and request.GET.get("export") == "csv":
         return export_rows("vardiyalar", chosen, (values(s, chosen) for s in qs.iterator()))
     totals = qs.aggregate(**{key + "_total": Sum(key, default=0)
-                             for key in ("quantity", "minutes", "approved", "shipped")})
+                             for key in ("quantity", "minutes", "approved", "shipped", "rejected")})
+    totals["net_quantity"] = totals["quantity_total"] - totals["rejected_total"]
     materials = []
     if "stock" in request.modules:
         materials = MaterialUse.objects.filter(

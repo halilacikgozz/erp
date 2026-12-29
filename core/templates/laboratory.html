@@ -27,14 +27,19 @@
 <div class="lab-tabs">
 <a href="?tab=samples" {% if tab == 'samples' %}aria-current="page"{% endif %}>Numuneler ve testler</a>
 {% if request.lab_technician %}<a href="?tab=new" {% if tab == 'new' %}aria-current="page"{% endif %}>+ Yeni numune</a>{% endif %}
+{% if request.lab_approver %}<a href="?tab=limits" {% if tab == 'limits' %}aria-current="page"{% endif %}>Kabul sınırları</a>{% endif %}
 <a href="?tab=lots" {% if tab == 'lots' %}aria-current="page"{% endif %}>Laboratuvar lotları ve tedarik</a>
 {% if mix_access %}<a href="?tab=mix" {% if tab == 'mix' %}aria-current="page"{% endif %}>Hamur hazırlama</a>{% endif %}
 </div>
 {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
-{% if tab == 'new' %}
+{% if tab == 'limits' %}
+<section><h2>Ölçüm kabul sınırları</h2><p>Aynı kart ve ölçüm için yeni sınırlar sonraki testlerde geçerlidir. Hamur tekrar testlerinde formül revizyonunu seçin. Zaman sınırlarını saniye olarak girin.</p>
+<form method="post">{% csrf_token %}<div class="lab-form">{{ limit_form.as_div }}</div><button name="action" value="limit">Sınırları kaydet</button></form>
+{% for label, rule in limits %}<p>{{ label }} · {{ rule.name }} · {{ rule.minimum }} – {{ rule.maximum }}</p>{% empty %}<p>Henüz karta özel kabul sınırı yok.</p>{% endfor %}</section>
+{% elif tab == 'new' %}
 <section><h2>{% if edit %}{{ edit.number }} · Kartı düzelt{% else %}Numune kaydı{% endif %}</h2>
 <p>Tedarikçiden gelen kauçuk için malzeme kartını seçin. Ürün numuneleri satın almaya aktarılamaz.</p>
-<form method="post">{% csrf_token %}
+<form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}">
 {% if edit %}<input type="hidden" name="edit" value="{{ edit.pk }}">{% endif %}
 {{ sample_form.non_field_errors }}
 <div class="lab-form">
@@ -73,7 +78,7 @@ subject.onchange=syncSubject;syncSubject();
 {% for input in s.inputs.all %}<p>{{ input.lot.material.name }} · {{ input.lot.code }} · {{ input.quantity }} {{ input.lot.material.unit }} {% if modules.purchasing %}{{ input.lot.delivery.purchase.lab_lot.code }}{% endif %}</p>{% endfor %}
 {% elif not s.material_id %}<p>Bu ürün numunesi satın almaya aktarılamaz. Tedarikçi numunesi için malzeme seçin.</p>{% endif %}
 {% if request.lab_technician and not s.results_list and not s.formula_id and s.status == 'pending' %}<a href="?tab=new&edit={{ s.pk }}">Numune kartını düzelt</a>{% endif %}
-{% if s.lot_id %}<p><a href="?tab=lots#lot-{{ s.lot_id }}">{{ s.lot.code }}</a></p>{% elif s.output_lot_id %}<p>Stok lotu <b>{{ s.output_lot.code }}</b></p>
+{% if s.lot_id %}<p><a href="?tab=lots&focus={{ s.lot_id }}#lot-{{ s.lot_id }}">{{ s.lot.code }}</a></p>{% elif s.output_lot_id %}<p>Stok lotu <b>{{ s.output_lot.code }}</b></p>
 {% if modules.jobs and modules.sales %}{% for use in s.output_lot.materialuse_set.all %}<p>#{{ use.requirement.order.number }} · {{ use.requirement.order.product }} · {{ use.quantity }} kg{% if use.scrap %} fire{% endif %}</p>{% endfor %}{% endif %}
 {% elif s.status == 'approved' and request.lab_approver %}<p><a href="?tab=lots">Laboratuvar lotu oluştur</a></p>{% endif %}
 {% if s.decided_by %}<p>{{ s.decided_by.get_username }} · {{ s.decided_at|date:"d.m.Y H:i" }} {{ s.decision_reason }}</p>{% endif %}
@@ -81,10 +86,10 @@ subject.onchange=syncSubject;syncSubject();
 {% if s.status == 'pending' and request.lab_technician %}
 {% if s.stage_form %}<section>
 {% if s.failed %}<p role="alert">Fiziksel test sonucu uygun değil. Reometre ölçümlerini kaydedebilirsiniz. Numune onaylanamaz.</p>{% endif %}<h2>{% if s.next_stage == 1 %}1. Fiziksel testler{% else %}2. Reometre testleri{% endif %}</h2>
-<form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}"><input type="hidden" name="stage" value="{{ s.next_stage }}">
+<form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}"><input type="hidden" name="sample" value="{{ s.pk }}"><input type="hidden" name="stage" value="{{ s.next_stage }}">
 <div class="lab-form">{{ s.stage_form.as_div }}</div>
 <button name="action" value="stage">Testleri kaydet</button></form></section>
-{% elif not s.rubber %}<section><h2>Test sonucu ekle</h2><form method="post">{% csrf_token %}<div class="lab-form">{{ result_form.as_div }}</div><button name="action" value="result">Testi kaydet</button></form></section>{% endif %}
+{% elif not s.rubber %}<section><h2>Test sonucu ekle</h2><form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}"><div class="lab-form">{{ result_form.as_div }}</div><button name="action" value="result">Testi kaydet</button></form></section>{% endif %}
 {% endif %}
 {% if s.results_list %}<section><h2>Ölçüm geçmişi</h2><div class="sheet"><table><thead><tr><th>Test</th><th>Ölçüm</th><th>Sonuç</th><th>Tarih / kişi</th></tr></thead><tbody>
 {% for r in s.results_list %}<tr><td>{{ r.test_name }}<br><small>{{ r.method }} {{ r.acceptance_criteria }} {{ r.note }}</small></td><td>{{ r.measured_value }} {{ r.unit }}</td><td>{{ r.get_outcome_display }}</td><td>{{ r.measured_on|default:r.tested_at|date:"d.m.Y" }} · {{ r.tested_by.get_username }}</td></tr>{% endfor %}
@@ -93,9 +98,9 @@ subject.onchange=syncSubject;syncSubject();
 <section><h2>Karar</h2>
 {% if s.ready %}
 {% if s.formula_id and not request.stock_manager or s.formula_id and not modules.stock %}<p>Hamuru onaylamak için stok yetkisi gerekir.</p>
-{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}"><button name="action" value="approve">{% if s.formula_id %}Onayla ve {{ s.batch_quantity }} kg stoğa al{% else %}Numuneyi onayla{% endif %}</button></form>{% endif %}
+{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}"><input type="hidden" name="sample" value="{{ s.pk }}"><button name="action" value="approve">{% if s.formula_id %}Onayla ve {{ s.batch_quantity }} kg stoğa al{% else %}Numuneyi onayla{% endif %}</button></form>{% endif %}
 {% else %}<p>Onay için gerekli testler tamamlanmalı ve tüm sonuçlar uygun olmalı.</p>{% endif %}
-<details {% if s.failed %}open{% endif %}><summary>Numuneyi reddet</summary><form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}"><label>Ret gerekçesi<input name="reason" maxlength="500" required></label><button class="reject" name="action" value="reject">Reddi kaydet</button></form></details>
+<details {% if s.failed %}open{% endif %}><summary>Numuneyi reddet</summary><form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}"><input type="hidden" name="sample" value="{{ s.pk }}"><label>Ret gerekçesi<input name="reason" maxlength="500" required></label><button class="reject" name="action" value="reject">Reddi kaydet</button></form></details>
 </section>{% endif %}
 {% endwith %}{% else %}<section><h2>Numune seçin veya oluşturun</h2><p>Fiziksel testler · Sertlik, kopma uzaması, kopma dayanımı ve yoğunluk</p><p>Reometre testleri · MH, ML, TS1, TS2 ve T90</p>{% if request.lab_technician %}<a class="lab-link" href="?tab=new">Yeni numune</a>{% endif %}</section>{% endif %}
 </div></div>
@@ -103,7 +108,7 @@ subject.onchange=syncSubject;syncSubject();
 {% if request.lab_approver %}
 <section><h2>Onaylı numuneler</h2>
 <p>Aynı karta ve birime ait bir veya birkaç numune seçin. Laboratuvar lotu tedarik için kullanılır ve stok oluşturmaz.</p>
-{% if eligible %}<form method="post">{% csrf_token %}
+{% if eligible %}<form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}">
 {% for s in eligible %}<p><label><input type="checkbox" name="samples" value="{{ s.pk }}"> {{ s.number }} · {{ s.material|default:s.product }} · {{ s.quantity }} {{ s.unit }} · {{ s.supplier }} {{ s.source_lot }}</label></p>{% endfor %}
 <button name="action" value="make_lot">Laboratuvar lotu oluştur</button></form>
 {% else %}<p>Lot bekleyen onaylı numune yok.</p>{% endif %}</section>{% endif %}
@@ -111,13 +116,17 @@ subject.onchange=syncSubject;syncSubject();
 <p>Toplam numune {{ lot.sample_quantity }} {{ lot.unit }} · {{ lot.created_by.get_username }}</p>
 {% for s in lot.samples.all %}<p><a href="?sample={{ s.pk }}">{{ s.number }}</a> {{ s.supplier }} {{ s.source_lot }}</p>{% endfor %}
 {% if not lot.material_id %}<p>Ürün numunesi satın almaya aktarılamaz.</p>
-{% elif lot.purchase_form %}<details {% if lot.purchase_form.errors %}open{% endif %}><summary>Satın almaya aktar</summary>
-<form class="purchase" method="post">{% csrf_token %}<input type="hidden" name="lot" value="{{ lot.pk }}">
+{% elif lot.purchase_form %}<details open><summary>Satın almaya aktar</summary>
+<form class="purchase" method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}"><input type="hidden" name="lot" value="{{ lot.pk }}">
 {{ lot.purchase_form.non_field_errors }}
 {% for field in lot.purchase_form %}<div>{{ field.as_field_group }}</div>{% endfor %}
 <button name="action" value="purchase_transfer">Aktar</button></form></details>
+{% elif lot.transfer_allowed %}<a href="?tab=lots&page={{ lots.number }}&transfer={{ lot.pk }}#lot-{{ lot.pk }}">Satın almaya aktar</a>
 {% elif modules.purchasing %}{% for purchase in lot.purchase_requests.all %}<a href="{% url 'purchasing' company.pk %}">Satın alma #{{ purchase.pk }} · {{ purchase.quantity }} {{ lot.unit }} {% if purchase.requirement_id %}· Sipariş #{{ purchase.requirement.order.number }}{% endif %}</a>{% endfor %}{% endif %}
 </section>{% empty %}<section>Henüz laboratuvar lotu oluşturulmadı.</section>{% endfor %}
+{% if lots.has_previous %}<a href="?tab=lots&page={{ lots.previous_page_number }}">Önceki</a>{% endif %}
+{{ lots.number }} / {{ lots.paginator.num_pages }}
+{% if lots.has_next %}<a href="?tab=lots&page={{ lots.next_page_number }}">Sonraki</a>{% endif %}
 <script>
 for(const f of document.querySelectorAll('.purchase')){
  function sync(){for(const key of ['purchase','quantity','deadline']){
@@ -131,7 +140,7 @@ for(const f of document.querySelectorAll('.purchase')){
 <p>Hazırlanan hamurun net miktarını girin. Kayıt sırasında reçeteye göre girdiler stoktan düşer. Ret halinde tüketim geri alınmaz. Onaylanan hamur ayrı bir stok lotu alır.</p>
 {% for mix in mixes %}
 <details {% if mix.errors or mixes|length == 1 %}open{% endif %}><summary>{{ mix.recipe }} · baz {{ mix.recipe.output_quantity }} kg</summary>
-<form method="post">{% csrf_token %}<input type="hidden" name="formula" value="{{ mix.recipe.pk }}"><div class="lab-form">{{ mix.as_div }}</div>
+<form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}"><input type="hidden" name="formula" value="{{ mix.recipe.pk }}"><div class="lab-form">{{ mix.as_div }}</div>
 <button name="action" value="mix">Girdileri stoktan düş ve tekrar testi aç</button></form></details>
 {% empty %}<p>Önce <a href="{% url 'recipes' company.pk %}">Reçeteler</a> bölümünde çıktı birimi kg olan bir karışım formülü oluşturun, bileşenleri ekleyin ve yürürlüğe alın.</p>{% endfor %}</section>
 {% endif %}

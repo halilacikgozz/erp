@@ -1,6 +1,7 @@
 """Company-scoped laboratory samples, results and approved sample lots."""
 from decimal import Decimal
 
+from django.core.paginator import Paginator
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -10,8 +11,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from .rubber import STAGES, StageForm, MixForm, can_mix, formulas
-from .models import (SupplierCard, MaterialLot, LabSample, LabSampleLot, LabTestResult, Material, Product,
+from .rubber import LimitForm, STAGES, StageForm, MixForm, can_mix, formulas
+from .models import (LabLimit, SupplierCard, MaterialLot, LabSample, LabSampleLot, LabTestResult, Material, Product,
                      PurchaseRequest)
 
 
@@ -42,11 +43,15 @@ class LabSampleForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if data.get("collected_at") and data["collected_at"] > timezone.localdate():
+            self.add_error("collected_at", "Numune tarihi gelecekte olamaz.")
         material, product = data.get("material"), data.get("product")
         if bool(material) == bool(product):
             raise forms.ValidationError("Malzeme veya ürün kartlarından yalnızca birini seçin.")
         subject = material or product
         data["unit"] = subject.unit
+        if material and material.lab_required and not data.get("rubber"):
+            self.add_error("rubber", "Bu malzeme için iki aşamalı test gerekir.")
         if data.get("supplier_card") and data.get("supplier"):
             self.add_error("supplier", "Kayıtlı tedarikçi seçtiğinizde yeni ad girmeyin.")
         return data
@@ -140,7 +145,9 @@ def _state(sample):
 def _render(request, cid, sample_form=None, result_form=None, transfer_forms=None, error="", stage_error=None, mix_error=None):
     action = request.POST.get("action")
     tab = request.GET.get("tab", "samples")
-    if action in ("make_lot", "purchase_transfer"):
+    if action == "limit":
+        tab = "limits"
+    elif action in ("make_lot", "purchase_transfer"):
         tab = "lots"
     elif action == "mix":
         tab = "mix"
@@ -154,13 +161,38 @@ def _render(request, cid, sample_form=None, result_form=None, transfer_forms=Non
         "material", "product", "created_by", "decided_by", "lot", "output_lot", "formula"
     ).prefetch_related("results__tested_by").order_by("-pk")
     context = {"title": "Laboratuvar", "tab": tab, "error": error, "mix_access": can_mix(request)}
-    if tab == "lots":
+    if tab == "limits" and request.lab_approver:
+        form = LimitForm(request.company, request.POST if action == "limit" else None)
+        if action == "limit" and form.is_valid():
+            data = form.cleaned_data
+            rule, _ = LabLimit.objects.update_or_create(
+                company_id=cid, subject=data["subject"], name=data["name"],
+                defaults={"minimum": data["minimum"], "maximum": data["maximum"]})
+            request.audit_target = rule
+            request.audit_completed = True
+            request.audit_rejected = False
+            request.audit_details = {k: str(v) for k, v in data.items()}
+            messages.success(request, "Kabul aralığı yeni testler için kaydedildi.")
+            return redirect(reverse("laboratory", args=[cid]) + "?tab=limits")
+        labels = dict(form.fields["subject"].choices)
+        context["limits"] = [(labels.get(rule.subject), rule) for rule in LabLimit.objects.filter(
+            company_id=cid).order_by("subject", "name")]
+        context["limit_form"] = form
+    elif tab == "lots":
         lots = LabSampleLot.objects.filter(company_id=cid).select_related(
-            "material", "product").prefetch_related("samples", "purchase_requests").order_by("-pk")
-        for lot in lots:
+            "material", "product", "created_by").prefetch_related("samples", "purchase_requests").order_by("-pk")
+        page_number = request.GET.get("page")
+        focus = request.GET.get("focus", "")
+        if focus.isdecimal() and len(focus) <= 18:
+            page_number = lots.filter(pk__gt=int(focus)).count() // 25 + 1
+        page = Paginator(lots, 25).get_page(page_number)
+        selected = request.POST.get("lot") or request.GET.get("transfer")
+        for lot in page:
             if request.lab_approver and "purchasing" in request.modules and lot.material_id and not lot.purchase_requests.exists():
-                lot.purchase_form = (transfer_forms or {}).get(lot.pk) or LabPurchaseForm(request.company, lot)
-        context.update(lots=lots, eligible=samples.filter(status="approved", lot=None, formula=None))
+                lot.transfer_allowed = True
+                if selected == str(lot.pk):
+                    lot.purchase_form = (transfer_forms or {}).get(lot.pk) or LabPurchaseForm(request.company, lot)
+        context.update(lots=page, eligible=samples.filter(status="approved", lot=None, formula=None))
     elif tab == "mix" and can_mix(request):
         context["mixes"] = [mix_error if mix_error and mix_error.recipe.pk == recipe.pk else MixForm(recipe)
                             for recipe in formulas(request.company)]
@@ -185,7 +217,7 @@ def _render(request, cid, sample_form=None, result_form=None, transfer_forms=Non
             current.failed = any(r.outcome == "fail" for r in current.results.all())
             current.results_list = sorted(current.results.all(), key=lambda result: result.pk)
             if current.next_stage:
-                current.stage_form = stage_error[1] if stage_error else StageForm(current.next_stage)
+                current.stage_form = stage_error[1] if stage_error else StageForm(current.next_stage, sample=current)
             if not current.rubber:
                 context["result_form"] = result_form or LabResultForm(request.company, initial={"sample": current.pk})
         context.update(tab="samples", samples=samples, current=current)
@@ -206,6 +238,10 @@ def samples(request, cid):
     if action in {"approve", "reject", "make_lot", "purchase_transfer"} and not request.lab_approver:
         raise PermissionDenied
 
+    if action == "limit":
+        if not request.lab_approver:
+            raise PermissionDenied
+        return _render(request, cid)
     if action == "purchase_transfer" and "purchasing" not in request.modules:
         raise PermissionDenied
     if action == "mix":
@@ -227,7 +263,7 @@ def samples(request, cid):
         _, stage = _state(sample)
         if not stage or str(stage) != request.POST.get("stage") or sample.results.filter(stage=stage).exists():
             return _render(request, cid, error="Test aşaması değişti. Kayıtları kontrol edin.")
-        form = StageForm(stage, request.POST)
+        form = StageForm(stage, request.POST, sample)
         valid = form.is_valid()
         earliest = sample.collected_at
         if stage == 2:
@@ -288,8 +324,15 @@ def samples(request, cid):
     if action in {"approve", "reject"}:
         with transaction.atomic():
             sample = get_object_or_404(LabSample.objects.select_for_update(), pk=request.POST.get("sample"),
-                                       company_id=cid, status="pending", lot__isnull=True)
+                                       company_id=cid)
+            if sample.status != "pending" or sample.lot_id:
+                return _render(request, cid, error="Bu numune daha önce karara bağlandı.")
             reason = request.POST.get("reason", "").strip() if action == "reject" else ""
+            if action == "approve" and sample.material_id and sample.material.lab_required and not sample.rubber:
+                return _render(request, cid, error="Bu malzeme için iki aşamalı test gerekir.")
+            if action == "approve" and (sample.collected_at > timezone.localdate() or
+                    sample.results.filter(measured_on__gt=timezone.localdate()).exists()):
+                return _render(request, cid, error="Gelecek tarihli kayıt onaylanamaz.")
             if action == "approve" and not _ready(sample):
                 request.audit_rejected = True
                 return _render(request, cid, error="Onay için gerekli testleri tamamlayın. Tüm sonuçlar uygun olmalı.")
@@ -299,6 +342,8 @@ def samples(request, cid):
             if action == "approve" and sample.formula_id:
                 if not request.stock_manager or "stock" not in request.modules:
                     return _render(request, cid, error="Hamuru stoğa almak için stok yetkisi gerekir.")
+                if sum(row.quantity for row in sample.inputs.all()) < sample.batch_quantity:
+                    return _render(request, cid, error="Girdi toplamı hamur miktarını karşılamıyor.")
                 code = f"HAM-{sample.pk:06d}"
                 if MaterialLot.objects.filter(material=sample.material, code=code).exists():
                     return _render(request, cid, error="Hamur LOT kodu zaten kullanılıyor.")
@@ -360,6 +405,8 @@ def samples(request, cid):
         if lot.purchase_requests.exists():
             request.audit_rejected = True
             return _render(request, cid, error="Bu laboratuvar lotu daha önce Satın Alma'ya aktarılmış.")
+        if not lot.samples.exclude(supplier="").exists():
+            return _render(request, cid, error="Tedarik için tedarikçisi belirtilmiş onaylı numune gerekir.")
         form = LabPurchaseForm(request.company, lot, request.POST)
         if form.is_valid():
             if form.cleaned_data["mode"] == "existing":

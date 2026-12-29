@@ -1,6 +1,6 @@
 from django.core.paginator import Paginator
 from django.contrib import messages
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET, require_http_methods
 
@@ -11,7 +11,7 @@ from .models import Material, MaterialLot, WorkOrder
 TITLES = {"shifts": "Vardiya raporu", "purchasing": "Satın alma", "stock": "Planlama stokları", "jobs": "İş emirleri"}
 FIELDS = {
     "shifts": {"day": "Tarih", "job": "İş emri", "number": "Sipariş", "period": "Vardiya",
-               "worker": "Personel", "center": "İş merkezi", "minutes": "Dakika", "quantity": "Üretilen",
+               "worker": "Personel", "center": "İş merkezi", "minutes": "Dakika", "quantity": "Brüt üretim", "rejected": "Ret", "net_quantity": "Net üretim",
                "approved": "Onaylanan", "shipped": "Sevk edilen", "pending": "Kalite bekleyen",
                "ready": "Sevke hazır", "product": "Ürün", "actor": "Kaydeden"},
     "purchasing": {"number": "Sipariş", "material": "Malzeme", "quantity": "Talep", "unit": "Birim",
@@ -25,7 +25,7 @@ FIELDS = {
              "approved": "Onaylanan", "to_make": "Üretilecek"},
 }
 DEFAULTS = {"shifts": ("day", "job", "number", "period", "worker", "center",
-                        "minutes", "quantity", "approved", "shipped"),
+                        "minutes", "quantity", "rejected", "net_quantity", "approved", "shipped"),
             "purchasing": ("number", "material", "quantity", "unit", "deadline", "supplier",
                             "status", "remaining", "pending"),
             "stock": ("material", "lot", "available"),
@@ -60,7 +60,7 @@ def table(request, screen, queryset, values, **extra):
 
 
 def lot_values(lot):
-    return dict(material=lot.material.name, lot=lot.code, code=lot.material.code,
+    return dict(material=lot.material.name, lot=f"{lot.code} · #{lot.pk}", code=lot.material.code,
                 kind=lot.material.get_kind_display(),
                 available=f"{lot.available} {lot.material.get_unit_display()}")
 
@@ -86,6 +86,16 @@ def stock(request, cid):
     lot_form = forms.MaterialLotForm()
     if request.method == "POST":
         action = request.POST.get("action")
+        if action == "rules":
+            from django.shortcuts import get_object_or_404
+            mat = get_object_or_404(Material, company_id=cid, pk=request.POST.get("material"))
+            mat.whole_units = request.POST.get("whole_units") == "on"
+            mat.lab_required = request.POST.get("lab_required") == "on"
+            mat.save(update_fields=["whole_units", "lab_required"])
+            request.audit_completed = True
+            request.audit_target = mat
+            request.audit_details = {"whole_units": mat.whole_units, "lab_required": mat.lab_required}
+            return redirect("stock", cid=cid)
         if action not in ("material", "lot"):
             return redirect("stock", cid=cid)
         form = forms.MaterialForm(request.POST) if action == "material" else forms.MaterialLotForm(request.POST)
@@ -100,7 +110,8 @@ def stock(request, cid):
             if action == "material":
                 item.company_id = cid
             try:
-                item.save()
+                with transaction.atomic():
+                    item.save()
             except IntegrityError:
                 messages.error(request, "Bu malzeme kodu firmada zaten kullanılıyor.")
             else:
@@ -113,7 +124,7 @@ def stock(request, cid):
     lots = MaterialLot.objects.filter(material__company=request.company).select_related("material")
     return table(request, "stock", lots.order_by("material__name", "code", "pk"), lot_values,
                  lots=request.company.lot_set.order_by("item", "code"),
-                 material_form=material_form, lot_form=lot_form)
+                 materials=Material.objects.filter(company_id=cid), material_form=material_form, lot_form=lot_form)
 
 
 @require_GET

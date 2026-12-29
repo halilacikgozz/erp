@@ -3,7 +3,12 @@
 {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
 {% if production %}<div class="tools"><a class="primary" href="{% url 'shifts' company.pk %}">Vardiya raporu</a>{% if modules.planning %}<a href="{% url 'capacity' company.pk %}">Kapasite takvimi</a>{% endif %}</div>{% include "issued.html" %}{% endif %}
 {% if not production %}<div class="tools"><a href="{% url "inventory_audit" company.pk %}">Stok uzlaştırma</a><a href="{% url "reservations" company.pk %}">Rezervasyon geçmişi</a></div>{% endif %}
-{% if not production %}<div class="cards"><section><h2>Malzeme kartı</h2><form method="post">{% csrf_token %}{{ material_form.as_p }}<button name="action" value="material">Malzemeyi kaydet</button></form></section><section><h2>Lot / stok ekle</h2><form method="post">{% csrf_token %}{{ lot_form.as_p }}<button name="action" value="lot">Stok ekle</button></form></section></div>{% endif %}
+{% if not production %}<div class="cards"><section><h2>Malzeme kartı</h2><form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}">{{ material_form.as_p }}<button name="action" value="material">Malzemeyi kaydet</button></form></section><section><h2>Lot / stok ekle</h2><form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}">{{ lot_form.as_p }}<button name="action" value="lot">Stok ekle</button></form></section></div>{% endif %}
+{% if not production and request.stock_manager %}<section><details><summary>Malzeme koşulları</summary>
+{% for m in materials %}<form class="inline-form" method="post">{% csrf_token %}<input type="hidden" name="material" value="{{ m.pk }}"><b>{{ m }}</b>
+<label><input type="checkbox" name="whole_units" {% if m.whole_units %}checked{% endif %}> Tam birime yuvarla</label>
+<label><input type="checkbox" name="lab_required" {% if m.lab_required %}checked{% endif %}> Onaylı kaynak zorunlu</label>
+<button name="action" value="rules">Kaydet</button></form>{% endfor %}</details></section>{% endif %}
 <section class="module-table">
 <div class="tools"><a href="{% url settings_route company.pk %}">Sütunlarım</a>
 <small>{{ page.paginator.count }} kayıt · {% if personal %}Kişisel görünüm{% else %}Firma görünümü{% endif %}</small></div>

@@ -20,11 +20,15 @@
 <tr><td>
 {% if req.deadline < today and req.open_qty > 0 %}<strong class="delayed">Gecikti</strong>{% endif %}
 {% if modules.planning and req.requirement_id %}<a href="{% url 'plan_order' company.pk req.requirement.order_id %}">Plan</a>{% endif %}
-{% if req.status == 'requested' %}
+{% if req.requirement_id and request.purchase_approver and req.open_qty and not req.pending_qty %}
+<details><summary>Kalan tedariki kapat</summary><form method="post" action="{% url 'purchase_action' company.pk req.pk %}">{% csrf_token %}
+<p>Tedarikçiyle iptal teyidinden sonra kullanın. Mevcut teslimler korunur.</p>
+<label>Gerekçe<input name="reason" minlength="3" maxlength="250" required></label><button name="action" value="close">Kalanı kapat</button></form></details>{% endif %}
+{% if req.status == 'closed' %}{{ req.closing_reason }}{% elif req.status == 'requested' %}
 <details><summary>Sipariş ver</summary>
 <form method="post" action="{% url 'purchase_action' company.pk req.pk %}">{% csrf_token %}
 <small>{% if req.requirement_id %}#{{ req.requirement.order.number }} · {% else %}Laboratuvar {% endif %}{{ req.material }} · {{ req.quantity }} {{ req.material.get_unit_display }}{% if req.lab_lot %} · Numune lotu {{ req.lab_lot.code }}{% endif %}</small>
-<label>Tedarikçi<input name="supplier" maxlength="150" required></label>
+<label>Tedarikçi{% if req.lab_lot_id %}<select name="supplier" required><option value="">Seçin</option>{% for s in req.lab_lot.samples.all %}{% if s.supplier %}<option>{{ s.supplier }}</option>{% endif %}{% endfor %}</select>{% else %}<input name="supplier" maxlength="150" required>{% endif %}</label>
 <button>Sipariş verildi olarak kaydet</button></form></details>
 {% elif modules.receiving %}<a href="{% url 'receiving' company.pk %}#talep-{{ req.pk }}">Teslimler</a>
 {% else %}#{{ req.pk }}{% endif %}

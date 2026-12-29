@@ -1,10 +1,12 @@
 """Read-only comparisons. A common lot code does not establish physical identity."""
 from django.core.paginator import Paginator
-from django.db.models import Exists, F, OuterRef, Q, Sum
+from django.db.models import OuterRef, Subquery, DecimalField, Value
+from django.db.models.functions import Coalesce
+from django.db.models import Exists, F, Q, Sum
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
-from .models import Lot, MaterialAllocation, MaterialLot
+from .models import MaterialUse, MixInput, Lot, MaterialAllocation, MaterialLot
 from .order_list import export_rows
 
 
@@ -13,7 +15,12 @@ def planning_lots(cid):
     active = Q(materialallocation__release__isnull=True,
                materialallocation__requirement__order__company_id=cid,
                materialallocation__requirement__material_id=F("material_id"))
+    def used_by(rows):
+        amounts = rows.filter(lot=OuterRef("pk")).values("lot").annotate(q=Sum("quantity")).values("q")
+        return Coalesce(Subquery(amounts), Value(0), output_field=DecimalField(max_digits=18, decimal_places=3))
+
     return lots.select_related("material").annotate(
+        mixed=used_by(MixInput.objects.all()), scrap=used_by(MaterialUse.objects.filter(scrap=True)),
         held=Sum(F("materialallocation__quantity") - F("materialallocation__consumed"),
                  filter=active, default=0),
         used=Sum("materialallocation__consumed", filter=active, default=0),
@@ -39,7 +46,8 @@ def record(lot, legacy=False):
         warnings.append("Aynı malzemede tekrarlanan lot kodu")
     return ["Eski" if legacy else "Planlama", lot.pk, lot.item if legacy else str(lot.material),
             lot.code, "Belirtilmemiş" if legacy else lot.material.get_unit_display(),
-            lot.available, lot.held, lot.available + lot.held, "—" if legacy else lot.used, " · ".join(warnings) or "—"]
+            lot.available, lot.held, lot.available + lot.held, "—" if legacy else lot.used,
+            "—" if legacy else lot.mixed, "—" if legacy else lot.scrap, " · ".join(warnings) or "—"]
 
 
 @require_GET
@@ -53,7 +61,7 @@ def audit(request, cid):
     if request.GET.get("check"):
         current = current.filter(Q(overlap=True) | Q(repeated=True))
         legacy = legacy.filter(overlap=True)
-    headings = ["Kaynak", "Kayıt", "Malzeme", "Lot", "Birim", "Serbest", "Ayrılan", "Toplam", "Tüketilen rezervasyon", "İnceleme"]
+    headings = ["Kaynak", "Kayıt", "Malzeme", "Lot", "Birim", "Serbest", "Ayrılan", "Toplam", "Tüketilen rezervasyon", "Karışım sarfı", "Ek fire", "İnceleme"]
     if request.GET.get("export") == "csv":
         rows = (record(lot, old) for qs, old in [(current, False), (legacy, True)] for lot in qs.iterator())
         return export_rows("stok-kontrol", [{"label": title} for title in headings], rows)

@@ -41,29 +41,30 @@ def correct(request, cid, jid, sid, kind):
             data = form.cleaned_data
             if ProductionCorrection.objects.filter(token=data["token"]).exists():
                 raise ValueError("Bu düzeltme daha önce kaydedildi.")
+            pending = kind == "reject" and request.POST.get("source") == "pending"
             if kind == "reject":
-                if data["quantity"] > min(shift.approved, job.order.approved):
-                    raise ValueError("Ret miktarı onaylı ürün miktarını aşıyor.")
+                limit = shift.pending if pending else shift.ready
+                if data["quantity"] > limit:
+                    raise ValueError(f"Bu grupta en fazla {limit} adet reddedilebilir.")
                 event = None
-                shift.approved -= data["quantity"]
+                if not pending:
+                    shift.approved -= data["quantity"]
+                    job.order.approved -= data["quantity"]
                 shift.rejected += data["quantity"]
                 shift.rejected_before += data["quantity"]
                 job.order.produced -= data["quantity"]
-                job.order.approved -= data["quantity"]
                 shift.save(update_fields=["approved", "rejected", "rejected_before"])
                 job.order.save(update_fields=["approved", "produced"])
             else:
                 event = get_object_or_404(ShiftEvent.objects.select_for_update(),
                                           pk=request.POST.get("event"), shift=shift, kind="ship")
-                if data["quantity"] > min(event.quantity, shift.shipped, job.order.shipped):
+                if data["quantity"] > min(event.net_quantity, shift.shipped, job.order.shipped):
                     raise ValueError("Sevk iptali miktarı kayıtlı sevki aşıyor.")
-                event.quantity -= data["quantity"]
-                event.save(update_fields=["quantity"])
                 shift.shipped -= data["quantity"]
                 job.order.shipped -= data["quantity"]
                 shift.save(update_fields=["shipped"])
                 job.order.save(update_fields=["shipped"])
-            ProductionCorrection.objects.create(job=job, kind=kind, token=data["token"],
+            ProductionCorrection.objects.create(job=job, shift=shift, from_pending=pending, kind=kind, token=data["token"],
                 quantity=data["quantity"], reason=data["reason"].strip(), actor=request.user, shift_event=event)
     except IntegrityError:
         messages.error(request, "Düzeltme çakıştı. Son kayıtları yenileyip kontrol edin.")

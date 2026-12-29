@@ -66,6 +66,8 @@ def deliver(request, cid, pid):
         return queue(request, cid, "Bu belgenin satırı daha önce kaydedilmiş.")
     if purchase.status != "ordered" or receipt.quantity > outstanding(purchase):
         return queue(request, cid, "Gelen miktar açık siparişi aşıyor veya teslim kapalı.")
+    if purchase.material.whole_units and receipt.quantity != int(receipt.quantity):
+        return queue(request, cid, "Teslim miktarı tam birim olmalı.")
     receipt.purchase = purchase
     receipt.received_by = request.user
     receipt.save()
@@ -96,6 +98,12 @@ def inspect(request, cid, rid):
         return queue(request, cid, "Kabul miktarı teslimi veya kalan ihtiyacı aşıyor.")
     if accepted < receipt.quantity and not reason:
         return queue(request, cid, "Reddedilen miktar için gerekçe yazın.")
+    if accepted and purchase.material.whole_units and accepted != int(accepted):
+        return queue(request, cid, "Bu malzeme için tam birim kabul edin.")
+    if accepted and (purchase.lab_lot_id or purchase.material.lab_required):
+        if not purchase.lab_lot_id or not purchase.lab_lot.samples.filter(
+                supplier__iexact=purchase.supplier, status="approved").exists():
+            return queue(request, cid, "Bu tedarikçi için onaylı laboratuvar bağı gerekiyor.")
     if accepted:
         # Order-bound deliveries are held for allocation; independent purchase
         # quantities enter free stock after acceptance.

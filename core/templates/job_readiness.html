@@ -6,9 +6,10 @@
 {% elif modules.jobs %}
 <section>
 <h2>İş emri hazırlığı</h2>
+{% if order.mold_numbers and not order.mold_requirements.exists %}<p role="alert">Siparişte kalıp yazılı ancak kalıp atanmamış.</p>{% endif %}
 {% if problems %}<ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
 {% else %}<p class="status">Malzeme ve tanımlı kalıp kontrolleri geçti.</p>{% endif %}
-<p>{{ open_operations }} tamamlanmamış operasyon var. Operasyonlar iş emri açıldıktan sonra da tamamlanabilir.</p>
+<p>{{ open_operations }} tamamlanmamış operasyon var. {% if order.product.requires_operations %}Önce hazırlıkları tamamlayın.{% else %}Operasyonlar iş emri açıldıktan sonra da tamamlanabilir.{% endif %}</p>
 {% if not modules.stock %}<p>İş emri için stok modülünü etkinleştirin.</p>
 {% elif not manager %}<p>İş emrini firma yöneticisi açabilir.</p>
 {% elif not problems %}

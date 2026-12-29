@@ -1,3 +1,11 @@
+## 30 Aralık — siparişten sevkiyata rapor düzeltmeleri
+
+İlk bulgular ve güncel kontrol sonuçları ERP_TEST_RAPORU_2026-12-30.md içinde. Kullanıcının isteğiyle 6be5d81 tabanlı uygulama, testler ve geçişler GitHub main yayınına hazırlandı. Ayrıntılı inceleme raporu yerelde tutuluyor. 0028 iş akışı ve eski sevk düzeltmelerinin belge miktarını geri kurma, 0029 kart/formül ölçüm sınırları. Mac yedekleri backups/mac-workflow-20261230/ altında. Arşiv listeleri okundu, tam geri yükleme denenmedi. Compose güncel, DB sağlıklı, giriş 8005 HTTP 200. 2 firma, 6 sipariş, 1 numune korundu. Mevcut DB'de vardiya ve düzeltme yoktu.
+
+Tam yeniden üretimde brüt sarf ve kayıt sırasıyla serbest lot, ilk belgeyi değiştirmeyen sevk iptali, kalite ve yetki kontrolleri, malzeme dengesi, geçerlilik, tedarik kapatma ve işlem tekrarı kontrolleri eklendi. Kg çıktısı net, test numunesi ayrıca düşülmüyor. İşletme sınırları girilmedi. Ürün ve stok kartında ek kurallar varsayılan kapalı. Temel fiziksel değer kontrolü dışında özel ölçüm kabul aralıkları laboratuvar onaylayıcısının tanımına bağlı. Bunlar uygulama tercihleri.
+
+PostgreSQL 120/120 geçti. Ek 200 kombinasyon, altı eşzamanlılık deneyi ve iki uçtan uca akış doğrulandı. Yönetici test istemcisi 12 temel ekran, 5 laboratuvar sekmesi ve 5 sipariş detayına 200 aldı. Tarayıcı görsel testi yapılmadı. Devam adımı, işletmenin kabul aralıklarını ve ek kart koşullarını belirlemesi, tarayıcıda yetkili kullanıcı kabul turu ve Windows otomatik güncelleme günlüğünün doğrulanması. Eski rapor bölümleri düzeltme öncesine aittir.
+
 ## 24 Aralık — Windows otomatik güncelleme 404 nedeni ve depo görünürlüğü
 
 Windows `guncelleme.log` ekran görüntüsünde iki denemede GitHub commit API'si
