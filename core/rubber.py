@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django import forms
 from uuid import uuid4
+from django.utils import timezone
 
 from .models import LabSample, LabTestResult, Material, MaterialLot, MixInput, Recipe
 
@@ -13,7 +14,7 @@ STAGES = {
 
 
 class StageForm(forms.Form):
-    date = forms.DateField(label="Test tarihi", widget=forms.DateInput(attrs={"type": "date"}))
+    date = forms.DateField(label="Test tarihi", initial=timezone.localdate, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
     outcome = forms.ChoiceField(label="Aşama sonucu", choices=[("", "Seçin"), *LabTestResult.OUTCOMES])
 
     def __init__(self, stage, data=None):
@@ -50,7 +51,7 @@ class MixForm(forms.Form):
     material = forms.ModelChoiceField(Material.objects.none(), label="Elde edilen hamurun stok kartı")
     batch = forms.DecimalField(label="Hazırlanan hamur (kg)", min_value=Decimal("0.001"), max_digits=16, decimal_places=3)
     quantity = forms.DecimalField(label="Test numunesi (kg)", min_value=Decimal("0.001"), max_digits=14, decimal_places=3)
-    date = forms.DateField(label="Numune tarihi", widget=forms.DateInput(attrs={"type": "date"}))
+    date = forms.DateField(label="Numune tarihi", initial=timezone.localdate, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
 
     def __init__(self, recipe, data=None):
         super().__init__(data, auto_id=f"mix{recipe.pk}_%s")
@@ -61,7 +62,7 @@ class MixForm(forms.Form):
             lots = MaterialLot.objects.filter(material=line.material, material__company=recipe.company,
                                               available__gt=0)
             self.fields[str(line.pk)] = forms.ModelChoiceField(lots,
-                label=f"{line.material.name} · {line.quantity} {line.material.unit} için kaynak LOT")
+                label=f"{line.material.name} · {line.quantity} {line.material.unit} + %{line.scrap_percent} fire · kaynak lot")
 
     def clean(self):
         data = super().clean()
@@ -73,7 +74,8 @@ class MixForm(forms.Form):
             raise forms.ValidationError("Numune miktarı hamur miktarını aşamaz.")
         self.inputs = []
         for line in self.lines:
-            lot = data[str(line.pk)]
+            lot = MaterialLot.objects.select_for_update().get(pk=data[str(line.pk)].pk,
+                                                                material=line.material)
             amount = (data["batch"] * line.quantity * (100 + line.scrap_percent)
                       / (100 * self.recipe.output_quantity)).quantize(Decimal("0.001"))
             if not 0 < amount <= lot.available:

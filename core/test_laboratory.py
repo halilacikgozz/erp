@@ -191,3 +191,41 @@ class LaboratoryTests(TestCase):
         sample = LabSample.objects.get(product=product)
         self.assertEqual(sample.unit, product.unit)
         self.assertEqual(sample.supplier_card.name, "A")
+
+    def test_sample_correction_and_failed_physical_test(self):
+        sample = self.create_sample()
+        page = self.client.get(self.url(), {"tab": "new", "edit": sample.pk})
+        self.assertContains(page, 'value="2026-12-20"')
+        response = self.client.post(self.url(), {
+            "action": "sample", "edit": sample.pk, "rubber": "on", "material": self.material.pk,
+            "quantity": "2", "collected_at": "2026-12-20", "supplier_card": sample.supplier_card_id,
+        }, follow=True)
+        self.assertContains(response, "Fiziksel testler")
+        self.assertNotContains(response, 'value="approve"')
+        self.assertEqual(LabSample.objects.count(), 1)
+        physical = {"action": "stage", "stage": "1", "sample": sample.pk,
+                    "date": "2026-12-19", "outcome": "fail", "value0": "60",
+                    "value1": "300", "value2": "10", "value3": "1.2"}
+        response = self.client.post(self.url(), physical)
+        self.assertContains(response, "öncesinde olamaz")
+        self.assertFalse(sample.results.exists())
+        physical["date"] = "2026-12-20"
+        response = self.client.post(self.url(), physical, follow=True)
+        self.assertContains(response, "ret bekliyor")
+        self.assertContains(response, "Reometre testleri")
+        self.client.post(self.url(), {**physical, "stage": "2", "outcome": "pass",
+                                     "value2": "1:00", "value3": "2:00", "value4": "3:00"})
+        self.assertEqual(sample.results.count(), 9)
+        self.client.post(self.url(), {"action": "approve", "sample": sample.pk})
+        sample.refresh_from_db()
+        self.assertEqual(sample.status, "pending")
+        self.assertEqual(self.client.get(self.url(), {"tab": "new", "edit": sample.pk}).status_code, 404)
+
+    def test_lot_transfer_requires_purchasing_and_preserves_errors(self):
+        lot = self.make_approved_lot()
+        payload = {"action": "purchase_transfer", "lot": lot.pk, "mode": "new"}
+        self.assertContains(self.client.post(self.url(), payload), "miktar zorunludur")
+        Membership.objects.filter(user=self.user).update(enabled_modules=["laboratory"])
+        self.assertNotContains(self.client.get(self.url(), {"tab": "lots"}), "Satın almaya aktar")
+        self.assertEqual(self.client.post(self.url(), payload).status_code, 403)
+        self.assertFalse(lot.purchase_requests.exists())

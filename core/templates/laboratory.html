@@ -1,31 +1,139 @@
-{% extends 'base.html' %}{% block content %}
-<p>Numune, ölçüm ve karar geçmişi firma içinde saklanır. Onaylanan numuneler uygun kaynakla eşleşen laboratuvar lotunda birleştirilebilir; bu işlem stok bakiyesi oluşturmaz.</p>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% extends 'base.html' %}
+{% block content %}
+<style>
+.lab-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.lab-tabs a,.lab-link{display:inline-block;padding:10px 14px;border-radius:7px;text-decoration:none;background:white;border:1px solid #d6e0ef;font-weight:600}
+.lab-tabs a[aria-current]{background:#2457a7;color:white}
+.lab-grid{display:grid;grid-template-columns:minmax(235px,28%) minmax(0,1fr);gap:16px;align-items:start}
+.lab-grid section,.lab-grid article{min-width:0;overflow-wrap:anywhere}
+.lab-item{display:block;border-bottom:1px solid #dde5f0;padding:14px 10px;text-decoration:none}
+.lab-item[aria-current]{background:#edf4ff;border-left:3px solid #2457a7}
+.lab-item small,.lab-item strong{display:block;margin:4px 0}
+.lab-list{max-height:65vh;overflow:auto}
+.lab-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px;margin:14px 0}
+.lab-form input:not([type=checkbox]),.lab-form select,.lab-search{width:100%;min-width:0}
+.lab-form>div{min-width:0}
+.lab-form .errorlist,.lab-form .nonfield{grid-column:1/-1;color:#a3422e}
+.lab [hidden]{display:none!important}
+.lab summary{cursor:pointer;color:#2457a7;font-weight:600;padding:10px 0}
+.lab h2,.lab h3{margin:0 0 12px}
+.lab .reject{background:#a3392d}
+.lab button{margin:6px 0}
+.lab .sheet{overflow:auto}
+.lab .sheet td{white-space:normal}
+@media(max-width:800px){.lab-grid{grid-template-columns:1fr}.lab-list{max-height:200px}}
+</style>
+<div class="lab">
+<div class="lab-tabs">
+<a href="?tab=samples" {% if tab == 'samples' %}aria-current="page"{% endif %}>Numuneler ve testler</a>
+{% if request.lab_technician %}<a href="?tab=new" {% if tab == 'new' %}aria-current="page"{% endif %}>+ Yeni numune</a>{% endif %}
+<a href="?tab=lots" {% if tab == 'lots' %}aria-current="page"{% endif %}>Laboratuvar lotları ve tedarik</a>
+{% if mix_access %}<a href="?tab=mix" {% if tab == 'mix' %}aria-current="page"{% endif %}>Hamur hazırlama</a>{% endif %}
+</div>
 {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
-{% if request.lab_technician or manager %}<div class="cards"><section><h2>Numune kaydı</h2><form method="post">{% csrf_token %}<p>Hamur için yalnız malzemeyi seçin. Birim karttan alınır.</p>{{ sample_form.as_div }}
+{% if tab == 'new' %}
+<section><h2>{% if edit %}{{ edit.number }} · Kartı düzelt{% else %}Numune kaydı{% endif %}</h2>
+<p>Tedarikçiden gelen kauçuk için malzeme kartını seçin. Ürün numuneleri satın almaya aktarılamaz.</p>
+<form method="post">{% csrf_token %}
+{% if edit %}<input type="hidden" name="edit" value="{{ edit.pk }}">{% endif %}
+{{ sample_form.non_field_errors }}
+<div class="lab-form">
+<div><label for="subject">Numune kaynağı</label><select id="subject"><option value="material">Malzeme</option><option value="product" {% if sample_form.product.value %}selected{% endif %}>Ürün</option></select></div>
+{% for field in sample_form.visible_fields %}<div id="wrap-{{ field.name }}">{{ field.as_field_group }}</div>{% endfor %}
+</div>
+<p>Kauçuk için önce fiziksel testler, ardından reometre testleri açılır. Diğer testler için kauçuk seçimini kaldırın.</p>
+<button name="action" value="sample">{% if edit %}Düzeltmeyi kaydet{% else %}Kaydet ve testlere geç{% endif %}</button>
+</form></section>
 <script>
-const material = document.getElementById('id_material'), product = document.getElementById('id_product');
-material.onchange = () => { if (material.value) product.value = ''; };
-product.onchange = () => { if (product.value) material.value = ''; };
-</script><button name="action" value="sample">Numuneyi kaydet</button></form></section><section><h2>Diğer numuneler için test sonucu</h2><p>Kauçuk testlerini aşağıda numunenin satırından girin.</p><form method="post">{% csrf_token %}{{ result_form.as_div }}<button name="action" value="result">Testi kaydet</button></form></section></div>{% endif %}
+const subject=document.querySelector('#subject');
+function syncSubject(){
+ for(const key of ['material','product']){
+ document.querySelector('#wrap-'+key).hidden=document.querySelector('#id_'+key).disabled=subject.value!==key;
+ }}
+subject.onchange=syncSubject;syncSubject();
+</script>
+{% elif tab == 'samples' %}
+<div class="lab-grid"><section><h2>Numuneler · {{ samples|length }}</h2>
+<input class="lab-search" type="search" aria-label="Numune ara" placeholder="Kart, lot, ölçüm veya durum ara" oninput="for(const row of document.querySelectorAll('.lab-item')) row.hidden=!row.textContent.toLocaleLowerCase('tr').includes(this.value.toLocaleLowerCase('tr'))">
+<div class="lab-list">
+{% for s in samples %}
+<a class="lab-item" href="?sample={{ s.pk }}#card" {% if current.pk == s.pk %}aria-current="true"{% endif %}>
+<small>{{ s.number }} · {{ s.collected_at|date:"d.m.Y" }}</small>
+<strong>{% if s.material_id %}{{ s.material.name }}{% else %}{{ s.product.name }}{% endif %}</strong>{{ s.progress }}
+<span hidden>{{ s.supplier }} {{ s.source_lot }} {{ s.lot.code }} {{ s.output_lot.code }} {{ s.material.code }} {{ s.product.code }} {% for r in s.results.all %}{{ r.test_name }} {{ r.measured_value }} {{ r.unit }} {% endfor %}</span></a>
+{% empty %}<p>Henüz numune yok.</p>{% endfor %}
+</div></section>
+<div id="card">
+{% if current %}{% with s=current %}
+<section><small>{{ s.number }} · {{ s.collected_at|date:'d.m.Y' }} · {{ s.created_by.get_username }}</small>
+<h2>{% if s.material_id %}{{ s.material.name }}{% else %}{{ s.product.name }}{% endif %} · {{ s.progress }}</h2>
+<p>{% if s.formula_id %}Hamur tekrar testi{% elif s.material_id %}Malzeme numunesi{% else %}Ürün numunesi{% endif %} · {{ s.quantity }} {{ s.unit }}{% if s.pieces %} · {{ s.pieces }} adet{% endif %}{% if s.supplier %} · {{ s.supplier }}{% endif %}{% if s.source_lot %} · Kaynak lot {{ s.source_lot }}{% endif %}</p>
+{% if s.description %}<p>{{ s.description }}</p>{% endif %}
+{% if s.formula_id %}<p>{{ s.formula }} · {{ s.batch_quantity }} kg</p>
+{% for input in s.inputs.all %}<p>{{ input.lot.material.name }} · {{ input.lot.code }} · {{ input.quantity }} {{ input.lot.material.unit }} {% if modules.purchasing %}{{ input.lot.delivery.purchase.lab_lot.code }}{% endif %}</p>{% endfor %}
+{% elif not s.material_id %}<p>Bu ürün numunesi satın almaya aktarılamaz. Tedarikçi numunesi için malzeme seçin.</p>{% endif %}
+{% if request.lab_technician and not s.results_list and not s.formula_id and s.status == 'pending' %}<a href="?tab=new&edit={{ s.pk }}">Numune kartını düzelt</a>{% endif %}
+{% if s.lot_id %}<p><a href="?tab=lots#lot-{{ s.lot_id }}">{{ s.lot.code }}</a></p>{% elif s.output_lot_id %}<p>Stok lotu <b>{{ s.output_lot.code }}</b></p>
+{% if modules.jobs and modules.sales %}{% for use in s.output_lot.materialuse_set.all %}<p>#{{ use.requirement.order.number }} · {{ use.requirement.order.product }} · {{ use.quantity }} kg{% if use.scrap %} fire{% endif %}</p>{% endfor %}{% endif %}
+{% elif s.status == 'approved' and request.lab_approver %}<p><a href="?tab=lots">Laboratuvar lotu oluştur</a></p>{% endif %}
+{% if s.decided_by %}<p>{{ s.decided_by.get_username }} · {{ s.decided_at|date:"d.m.Y H:i" }} {{ s.decision_reason }}</p>{% endif %}
+</section>
+{% if s.status == 'pending' and request.lab_technician %}
+{% if s.stage_form %}<section>
+{% if s.failed %}<p role="alert">Fiziksel test sonucu uygun değil. Reometre ölçümlerini kaydedebilirsiniz. Numune onaylanamaz.</p>{% endif %}<h2>{% if s.next_stage == 1 %}1. Fiziksel testler{% else %}2. Reometre testleri{% endif %}</h2>
+<form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}"><input type="hidden" name="stage" value="{{ s.next_stage }}">
+<div class="lab-form">{{ s.stage_form.as_div }}</div>
+<button name="action" value="stage">Testleri kaydet</button></form></section>
+{% elif not s.rubber %}<section><h2>Test sonucu ekle</h2><form method="post">{% csrf_token %}<div class="lab-form">{{ result_form.as_div }}</div><button name="action" value="result">Testi kaydet</button></form></section>{% endif %}
+{% endif %}
+{% if s.results_list %}<section><h2>Ölçüm geçmişi</h2><div class="sheet"><table><thead><tr><th>Test</th><th>Ölçüm</th><th>Sonuç</th><th>Tarih / kişi</th></tr></thead><tbody>
+{% for r in s.results_list %}<tr><td>{{ r.test_name }}<br><small>{{ r.method }} {{ r.acceptance_criteria }} {{ r.note }}</small></td><td>{{ r.measured_value }} {{ r.unit }}</td><td>{{ r.get_outcome_display }}</td><td>{{ r.measured_on|default:r.tested_at|date:"d.m.Y" }} · {{ r.tested_by.get_username }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% if s.status == 'pending' and request.lab_approver %}
+<section><h2>Karar</h2>
+{% if s.ready %}
+{% if s.formula_id and not request.stock_manager or s.formula_id and not modules.stock %}<p>Hamuru onaylamak için stok yetkisi gerekir.</p>
+{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}"><button name="action" value="approve">{% if s.formula_id %}Onayla ve {{ s.batch_quantity }} kg stoğa al{% else %}Numuneyi onayla{% endif %}</button></form>{% endif %}
+{% else %}<p>Onay için gerekli testler tamamlanmalı ve tüm sonuçlar uygun olmalı.</p>{% endif %}
+<details {% if s.failed %}open{% endif %}><summary>Numuneyi reddet</summary><form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}"><label>Ret gerekçesi<input name="reason" maxlength="500" required></label><button class="reject" name="action" value="reject">Reddi kaydet</button></form></details>
+</section>{% endif %}
+{% endwith %}{% else %}<section><h2>Numune seçin veya oluşturun</h2><p>Fiziksel testler · Sertlik, kopma uzaması, kopma dayanımı ve yoğunluk</p><p>Reometre testleri · MH, ML, TS1, TS2 ve T90</p>{% if request.lab_technician %}<a class="lab-link" href="?tab=new">Yeni numune</a>{% endif %}</section>{% endif %}
+</div></div>
+{% elif tab == 'lots' %}
+{% if request.lab_approver %}
+<section><h2>Onaylı numuneler</h2>
+<p>Aynı karta ve birime ait bir veya birkaç numune seçin. Laboratuvar lotu tedarik için kullanılır ve stok oluşturmaz.</p>
+{% if eligible %}<form method="post">{% csrf_token %}
+{% for s in eligible %}<p><label><input type="checkbox" name="samples" value="{{ s.pk }}"> {{ s.number }} · {{ s.material|default:s.product }} · {{ s.quantity }} {{ s.unit }} · {{ s.supplier }} {{ s.source_lot }}</label></p>{% endfor %}
+<button name="action" value="make_lot">Laboratuvar lotu oluştur</button></form>
+{% else %}<p>Lot bekleyen onaylı numune yok.</p>{% endif %}</section>{% endif %}
+{% for lot in lots %}<section id="lot-{{ lot.pk }}"><h2>{{ lot.code }} · {% if lot.material_id %}{{ lot.material.name }}{% else %}{{ lot.product.name }}{% endif %}</h2>
+<p>Toplam numune {{ lot.sample_quantity }} {{ lot.unit }} · {{ lot.created_by.get_username }}</p>
+{% for s in lot.samples.all %}<p><a href="?sample={{ s.pk }}">{{ s.number }}</a> {{ s.supplier }} {{ s.source_lot }}</p>{% endfor %}
+{% if not lot.material_id %}<p>Ürün numunesi satın almaya aktarılamaz.</p>
+{% elif lot.purchase_form %}<details {% if lot.purchase_form.errors %}open{% endif %}><summary>Satın almaya aktar</summary>
+<form class="purchase" method="post">{% csrf_token %}<input type="hidden" name="lot" value="{{ lot.pk }}">
+{{ lot.purchase_form.non_field_errors }}
+{% for field in lot.purchase_form %}<div>{{ field.as_field_group }}</div>{% endfor %}
+<button name="action" value="purchase_transfer">Aktar</button></form></details>
+{% elif modules.purchasing %}{% for purchase in lot.purchase_requests.all %}<a href="{% url 'purchasing' company.pk %}">Satın alma #{{ purchase.pk }} · {{ purchase.quantity }} {{ lot.unit }} {% if purchase.requirement_id %}· Sipariş #{{ purchase.requirement.order.number }}{% endif %}</a>{% endfor %}{% endif %}
+</section>{% empty %}<section>Henüz laboratuvar lotu oluşturulmadı.</section>{% endfor %}
+<script>
+for(const f of document.querySelectorAll('.purchase')){
+ function sync(){for(const key of ['purchase','quantity','deadline']){
+ const el=f.elements[key];el.disabled=el.closest('div').hidden=(key==='purchase')!==(f.elements.mode.value==='existing');
+ }}
+ f.elements.mode.onchange=sync;sync();
+}
+</script>
+{% elif tab == 'mix' %}
+<section><h2>Hamur hazırlama ve tekrar testi</h2>
+<p>Hazırlanan hamurun net miktarını girin. Kayıt sırasında reçeteye göre girdiler stoktan düşer. Ret halinde tüketim geri alınmaz. Onaylanan hamur ayrı bir stok lotu alır.</p>
 {% for mix in mixes %}
-<details {% if mix.errors %}open{% endif %}><summary>Hamur hazırla · {{ mix.recipe }} · baz {{ mix.recipe.output_quantity }} kg</summary>
-<p>Stoktan düşülecek miktarlar reçete oranına ve fireye göre hesaplanır. Ret halinde kullanılan girdiler stoğa geri dönmez.</p>
-<form method="post">{% csrf_token %}<input type="hidden" name="formula" value="{{ mix.recipe.pk }}">{{ mix.as_div }}
+<details {% if mix.errors or mixes|length == 1 %}open{% endif %}><summary>{{ mix.recipe }} · baz {{ mix.recipe.output_quantity }} kg</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="formula" value="{{ mix.recipe.pk }}"><div class="lab-form">{{ mix.as_div }}</div>
 <button name="action" value="mix">Girdileri stoktan düş ve tekrar testi aç</button></form></details>
-{% endfor %}
-<section><h2>Numuneler</h2>
-<label>Numune, tedarikçi, lot veya ölçüm ara <input type="search" oninput="for(const row of document.querySelectorAll('#samples tr')) row.hidden=!row.textContent.toLocaleLowerCase('tr').includes(this.value.toLocaleLowerCase('tr'))"></label><div class="table-wrap"><table><thead><tr><th>Numune</th><th>Malzeme / ürün</th><th>Tedarikçi ve kaynak lot</th><th>Miktar</th><th>Testler</th><th>Durum / karar</th><th>Laboratuvar lotu</th></tr></thead><tbody id="samples">
-{% for sample in samples %}<tr><td>{{ sample.number }}<br>{{ sample.collected_at|date:'d.m.Y' }}<br>{{ sample.created_by.get_username }}</td><td>{% if sample.material %}{{ sample.material.code }} · {{ sample.material.name }}{% else %}{{ sample.product.code }} · {{ sample.product.name }}{% endif %}</td><td>{{ sample.supplier|default:'—' }}<br>{{ sample.source_lot|default:'—' }}</td><td>{{ sample.quantity }} {{ sample.unit }}{% if sample.pieces %} · {{ sample.pieces }} adet{% endif %}<br>{{ sample.description }}
-{% if sample.formula_id %}<br>{{ sample.formula }} · {{ sample.batch_quantity }} kg
-{% for input in sample.inputs.all %}<br>{{ input.lot.material.name }} · {{ input.lot.code }} · {{ input.quantity }} {{ input.lot.material.unit }} {% if modules.purchasing %}{{ input.lot.delivery.purchase.lab_lot.code }}{% endif %}{% endfor %}{% endif %}</td><td>{% for result in sample.results.all %}<div>{% if result.stage %}{{ result.stage }}. aşama · {{ result.measured_on|date:"d.m.Y" }}<br>{% endif %}{{ result.test_name }}: {{ result.measured_value }} {{ result.unit }} · {{ result.get_outcome_display }}{% if result.acceptance_criteria %}<br><small>Kriter: {{ result.acceptance_criteria }}</small>{% endif %}<br><small>{{ result.tested_by.get_username }} · {{ result.tested_at|date:'d.m.Y H:i' }}</small></div>{% empty %}Test girilmedi{% endfor %}
-{% if sample.stage_form and request.lab_technician %}
-<details {% if sample.stage_form.errors %}open{% endif %}><summary>{{ sample.stage_form.stage }}. aşama testlerini gir</summary>
-<form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ sample.pk }}"><input type="hidden" name="stage" value="{{ sample.stage_form.stage }}">{{ sample.stage_form.as_div }}<button name="action" value="stage">Aşamayı kaydet</button></form></details>{% endif %}</td><td>{{ sample.get_status_display }}{% if sample.decided_by %}<br>{{ sample.decided_by.get_username }} · {{ sample.decided_at|date:'d.m.Y H:i' }}{% endif %}{% if sample.decision_reason %}<br>{{ sample.decision_reason }}{% endif %}{% if sample.status == 'pending' and lab_approver or sample.status == 'pending' and manager %}<form method="post">{% csrf_token %}<input type="hidden" name="sample" value="{{ sample.pk }}"><button name="action" value="approve">Onayla</button><input name="reason" maxlength="500" placeholder="Ret gerekçesi"><button name="action" value="reject">Reddet</button></form>{% endif %}</td><td>{% if sample.output_lot %}{{ sample.output_lot.code }} · stok
-{% if modules.jobs and modules.sales %}{% for use in sample.output_lot.materialuse_set.all %}
-<br>#{{ use.requirement.order.number }} · {{ use.requirement.order.product }} · {{ use.quantity }} kg{% if use.scrap %} fire{% endif %}
-{% endfor %}{% endif %}{% elif sample.lot %}{{ sample.lot.code }}{% else %}—{% endif %}</td></tr>{% empty %}<tr><td colspan="7">Henüz numune yok.</td></tr>{% endfor %}
-</tbody></table></div></section>
-{% if lab_approver or manager %}<section><h2>Onaylı numuneleri tek laboratuvar lotunda birleştir</h2><p>Aynı malzeme/ürün ve birimdeki numuneler birleştirilebilir. Her numunenin tedarikçi ve kaynak lot bilgisi ayrı ayrı korunur.</p><form method="post">{% csrf_token %}<div class="cards">{% for sample in samples %}{% if sample.status == 'approved' and not sample.lot and not sample.formula_id %}<label class="module-option"><input type="checkbox" name="samples" value="{{ sample.pk }}"><span><b>{{ sample.number }}</b><small>{% if sample.material %}{{ sample.material }}{% else %}{{ sample.product }}{% endif %} · {{ sample.supplier|default:'—' }} · {{ sample.source_lot|default:'—' }}</small></span></label>{% endif %}{% endfor %}</div><button name="action" value="make_lot">Seçilen numunelerden lot numarası oluştur</button></form></section>{% endif %}
-<section><h2>Oluşturulan laboratuvar lotları</h2><div class="table-wrap"><table><thead><tr><th>Lot numarası</th><th>Malzeme / ürün</th><th>Tedarikçi / kaynak lot</th><th>Birleşen numuneler</th><th>Toplam numune miktarı</th><th>Oluşturan</th><th>Satın Alma</th></tr></thead><tbody>{% for lot in lots %}<tr><td>{{ lot.code }}</td><td>{% if lot.material %}{{ lot.material }}{% else %}{{ lot.product }}{% endif %}</td><td>{{ lot.supplier|default:'Birden fazla / numune kayıtlarına bakın' }} · {{ lot.source_lot|default:'—' }}</td><td>{% for sample in lot.samples.all %}{{ sample.number }}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td>{{ lot.sample_quantity }} {{ lot.unit }}</td><td>{{ lot.created_by.get_username }}</td><td>{% if lot.purchase_form and lab_approver %}<details><summary>Satın almaya aktar</summary><form method="post">{% csrf_token %}<input type="hidden" name="lot" value="{{ lot.pk }}">{{ lot.purchase_form.as_div }}<button name="action" value="purchase_transfer">Aktar</button></form><small>Mevcut sipariş talebini seçin veya bağımsız satın alma talebi oluşturun.</small></details>{% elif lot.purchase_requests.exists %}{% for purchase in lot.purchase_requests.all %}Aktarıldı: {% if purchase.requirement_id %}sipariş #{{ purchase.requirement.order.number }}{% else %}bağımsız talep #{{ purchase.pk }}{% endif %}{% endfor %}{% elif not lot.material %}Ürün numunesi satın alma malzemesine aktarılamaz{% else %}—{% endif %}</td></tr>{% empty %}<tr><td colspan="7">Henüz lot oluşturulmadı.</td></tr>{% endfor %}</tbody></table></div></section>
+{% empty %}<p>Önce <a href="{% url 'recipes' company.pk %}">Reçeteler</a> bölümünde çıktı birimi kg olan bir karışım formülü oluşturun, bileşenleri ekleyin ve yürürlüğe alın.</p>{% endfor %}</section>
+{% endif %}
+</div>
 {% endblock %}

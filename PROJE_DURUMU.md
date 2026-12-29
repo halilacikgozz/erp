@@ -1344,3 +1344,17 @@ Mevcut kabul ve satın alma aktarımından sonra yeni teslimlerin stok lotu kayd
 ## 30 Aralık — GitHub güncellemesi
 
 Laboratuvar, sipariş ve 0026–0027 migration değişiklikleri main dalına gönderim için hazırlandı. Gönderim öncesi yerel ve uzak taban 7f6990a. Windows izleyicisi doğrudan main arşivini indiriyor. Ayrı kurulum ZIP'i yenilenmedi. Sonraki kontrol Windows guncelleme.log kaydında yeni sürümü ve numune kayıt ekranını doğrulamak. Bu aşamada müşteri bilgisayarında kurulum doğrulanmadı.
+
+## 30 Aralık — Mac güncellemesi tamamlandı
+
+a8325d2 Docker Compose ile kuruldu. backups/mac-lab-update-20261230/ altında PostgreSQL ve medya arşivleri alındı, listeleri doğrulandı. Tam geri yükleme denenmedi. 0026 ve 0027 uygulandı. PostgreSQL sağlıklı, web 127.0.0.1:8005 üzerinde çalışıyor. Giriş HTTP 200, yönetici test istemcisinde /firma/1/laboratuvar/ HTTP 200 ve yeni kauçuk alanı mevcut. Önce ve sonra 2 firma, 6 sipariş, 0 numune. PostgreSQL test veritabanında 110/110 geçti. Sonraki kontrol tarayıcıda iki aşamalı numune ve sipariş kaydı. Windows kurulumu bu doğrulamanın dışında.
+
+## 30 Aralık — fiziksel testlerin görünürlüğü
+
+Firma 1'de numune yoktu. Test başlıkları ve ölçümler ilk ekrana alındı. Kauçuk kaydı sonrası fiziksel test, ilk aşama sonrası reometre formu otomatik açılır. SQLite laboratuvar testleri 9/9 geçti. Mac Compose yenilendi, DB sağlıklı, giriş ve yönetici test istemcisinde laboratuvar 200, fiziksel test başlığı doğrulandı. Tarayıcıda otomatik kaydırma denenmedi. Sonraki kontrol yeni numunede formun açılması. Bu düzenleme GitHub'a gönderilmedi.
+
+## 30 Aralık — Laboratuvar akışı kontrolü ve yerel düzeltmeler
+
+Numuneler ve testler, yeni numune, lot ve tedarik, hamur hazırlama ayrı sekmelerde. Test formu seçilen numuneye bağlı. İlk ölçümden önce normal numune kartı düzeltilebilir. Sonrasında ölçüm izi korunur. Tarih sırası, dokuz ölçümün tamlığı, uygunsuzlukta onay engeli, stok satırı kilidi ve satın alma modülü izni kontrol edildi. İlk aşama uygunsuzsa ek reometre ölçümü yapılabilir, onay verilemez. Bu ek ölçüm bir uygulama tercihidir.
+
+Mac Compose güncellendi. Dört sekme yönetici test istemcisinde 200. NUM-000001 mevcut ürün numunesi, fiziksel aşama uygunsuz olduğundan düzeltme kapalı, reometre açık, onay gizli. Canlı numune değiştirilmedi. PostgreSQL testleri 112/112 geçti. DB sağlıklı, giriş 200. Tarayıcıda görsel test ve Windows dağıtımı yapılmadı. Sonraki kontrol tarayıcıda yeni malzeme numunesi, iki test, lot, tedarik ve kg formülüyle tekrar test. Kullanıcı GitHub main dalına gönderilmesini istedi. Windows otomatik güncellemesi sonrasında guncelleme.log ve dört sekme kontrol edilmeli.
