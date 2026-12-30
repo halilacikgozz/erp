@@ -1,4 +1,5 @@
 {% if company %}
+<div class="module-hint">Modüller için yana kaydırın ↔</div>
 <aside class="app-sidebar">
   <div class="sidebar-label">ÇALIŞMA ALANI</div>
   <a class="side-home {% if request.resolver_match.url_name == 'company_home' %}is-active{% endif %}" href="{% url 'company_home' company.pk %}"><span class="side-icon">⌂</span> Genel bakış</a>

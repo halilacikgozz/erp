@@ -83,6 +83,9 @@ subject.onchange=syncSubject;syncSubject();
 {% elif s.status == 'approved' and request.lab_approver %}<p><a href="?tab=lots">Laboratuvar lotu oluştur</a></p>{% endif %}
 {% if s.decided_by %}<p>{{ s.decided_by.get_username }} · {{ s.decided_at|date:"d.m.Y H:i" }} {{ s.decision_reason }}</p>{% endif %}
 </section>
+{% if s.results_list %}<section><h2>{% if s.rubber and s.next_stage == 2 %}1. Fiziksel testler · {% endif %}Ölçüm geçmişi</h2><div class="sheet"><table><thead><tr><th>Test</th><th>Ölçüm</th><th>Sonuç</th><th>Tarih / kişi</th></tr></thead><tbody>
+{% for r in s.results_list %}<tr><td>{{ r.test_name }}<br><small>{{ r.method }} {{ r.acceptance_criteria }} {{ r.note }}</small></td><td>{{ r.measured_value }} {{ r.unit }}</td><td>{{ r.get_outcome_display }}</td><td>{{ r.measured_on|default:r.tested_at|date:"d.m.Y" }} · {{ r.tested_by.get_username }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
 {% if s.status == 'pending' and request.lab_technician %}
 {% if s.stage_form %}<section>
 {% if s.failed %}<p role="alert">Fiziksel test sonucu uygun değil. Reometre ölçümlerini kaydedebilirsiniz. Numune onaylanamaz.</p>{% endif %}<h2>{% if s.next_stage == 1 %}1. Fiziksel testler{% else %}2. Reometre testleri{% endif %}</h2>
@@ -91,9 +94,6 @@ subject.onchange=syncSubject;syncSubject();
 <button name="action" value="stage">Testleri kaydet</button></form></section>
 {% elif not s.rubber %}<section><h2>Test sonucu ekle</h2><form method="post">{% csrf_token %}<input type="hidden" name="submission" value="{{ submission_id }}"><div class="lab-form">{{ result_form.as_div }}</div><button name="action" value="result">Testi kaydet</button></form></section>{% endif %}
 {% endif %}
-{% if s.results_list %}<section><h2>Ölçüm geçmişi</h2><div class="sheet"><table><thead><tr><th>Test</th><th>Ölçüm</th><th>Sonuç</th><th>Tarih / kişi</th></tr></thead><tbody>
-{% for r in s.results_list %}<tr><td>{{ r.test_name }}<br><small>{{ r.method }} {{ r.acceptance_criteria }} {{ r.note }}</small></td><td>{{ r.measured_value }} {{ r.unit }}</td><td>{{ r.get_outcome_display }}</td><td>{{ r.measured_on|default:r.tested_at|date:"d.m.Y" }} · {{ r.tested_by.get_username }}</td></tr>{% endfor %}
-</tbody></table></div></section>{% endif %}
 {% if s.status == 'pending' and request.lab_approver %}
 <section><h2>Karar</h2>
 {% if s.ready %}

@@ -142,3 +142,14 @@ nav.modules{display:none}
  .topbar{height:auto;min-height:58px;flex-wrap:wrap;gap:8px;padding-top:8px;padding-bottom:8px}
  .top-actions{flex-wrap:wrap;justify-content:flex-end;min-width:0}
 }
+
+.topbar .brand,.topbar .brand > span:last-child{color:#132741;font-weight:800}
+.topbar .brand small{color:#52647b}
+.module-hint{display:none}
+@media(max-width:650px){
+ .module-hint{display:block;background:white;color:#365782;padding:8px 16px 0;font-size:12px;font-weight:600}
+}
+.date-display{position:relative;display:block;min-width:0}
+.date-display input.date-text{width:100%;padding-right:35px;margin:0}
+.date-display input.date-native{position:absolute;right:0;top:0;width:32px;height:100%;opacity:0;pointer-events:none}
+.date-display button.date-open{position:absolute;right:2px;top:2px;height:calc(100% - 4px);min-height:0;width:32px;padding:0;background:white;color:#244e88;border:0;font-size:18px}

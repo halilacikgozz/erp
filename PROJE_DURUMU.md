@@ -1366,3 +1366,9 @@ Firma 1'de numune yoktu. Test başlıkları ve ölçümler ilk ekrana alındı. 
 Numuneler ve testler, yeni numune, lot ve tedarik, hamur hazırlama ayrı sekmelerde. Test formu seçilen numuneye bağlı. İlk ölçümden önce normal numune kartı düzeltilebilir. Sonrasında ölçüm izi korunur. Tarih sırası, dokuz ölçümün tamlığı, uygunsuzlukta onay engeli, stok satırı kilidi ve satın alma modülü izni kontrol edildi. İlk aşama uygunsuzsa ek reometre ölçümü yapılabilir, onay verilemez. Bu ek ölçüm bir uygulama tercihidir.
 
 Mac Compose güncellendi. Dört sekme yönetici test istemcisinde 200. NUM-000001 mevcut ürün numunesi, fiziksel aşama uygunsuz olduğundan düzeltme kapalı, reometre açık, onay gizli. Canlı numune değiştirilmedi. PostgreSQL testleri 112/112 geçti. DB sağlıklı, giriş 200. Tarayıcıda görsel test ve Windows dağıtımı yapılmadı. Sonraki kontrol tarayıcıda yeni malzeme numunesi, iki test, lot, tedarik ve kg formülüyle tekrar test. Kullanıcı GitHub main dalına gönderilmesini istedi. Windows otomatik güncellemesi sonrasında guncelleme.log ve dört sekme kontrol edilmeli.
+
+### 30.12.2026 — Safari görsel kontrolü
+Yerel ürün, sipariş, planlama, stok, iş emirleri ve numune ekranları incelendi. Sevkiyat ve 390 px form görünümleri izole Django test verisiyle statik önizlemede kontrol edildi. Test senaryosu geçti. Canlı veri ve kod değişmedi. Bulgular ERP_TEST_RAPORU_2026-12-30.md içinde. Önerilen sonraki adım fiziksel test geçmişini üstten erişilebilir yapmak ve dar ekranda modül kaydırmasını belirginleştirmek. Gerçek telefon ve Windows doğrulaması açık.
+
+### 30.12.2026 — Görsel düzeltmeler
+Ölçüm geçmişi reometreden önce, mobil menüde kaydırma ipucu, koyu marka ve takvim destekli tarayıcılarda gg.aa.yyyy giriş eklendi. Compose yeniden kuruldu, web ve db çalışıyor, kök 302, 120 test geçti. Safari'de fiziksel başlık ve 31.12.2026 aktarımı görüldü. Sonraki kontrol Safari takvim açılır penceresinden gün seçimi ve telefonda menü. GitHub'a gönderilmedi.
